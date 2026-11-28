@@ -42,6 +42,6 @@ npm test
 
 - `lib/ceneka.js`: validación, pausa, clave opcional y pedido a Ceneka (lógica compartida).
 - `api/ceneka.js`: función de Vercel.
-- `server.js`: servidor local.
+- `servidor-local.js`: servidor local.
 - `public/`: página y parser (`parser.js`).
 - `tests/`: tests del parser y del manejador.

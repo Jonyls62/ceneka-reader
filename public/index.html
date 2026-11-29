@@ -1,119 +1,78 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-tema="oscuro">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ceneka Reader - prueba</title>
-<style>
-  body { font: 15px/1.5 system-ui, sans-serif; max-width: 760px; margin: 24px auto; padding: 0 16px; color: #1a1a1a; }
-  h1 { font-size: 20px; }
-  label { display: block; margin-top: 12px; font-weight: 600; }
-  input { padding: 6px 8px; width: 100%; box-sizing: border-box; }
-  .row { display: flex; gap: 12px; flex-wrap: wrap; }
-  .row > div { flex: 1; min-width: 120px; }
-  button { margin-top: 14px; padding: 8px 16px; cursor: pointer; }
-  .box { margin-top: 16px; padding: 10px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fafafa; white-space: pre-wrap; word-break: break-word; }
-  .ok { border-color: #2e7d32; background: #edf7ee; }
-  .bad { border-color: #c62828; background: #fdeeee; }
-  textarea { width: 100%; height: 200px; box-sizing: border-box; font: 12px monospace; }
-  .msg { border-bottom: 1px solid #ddd; padding: 10px 0; }
-  .msg b { font-size: 17px; }
-  .muted { color: #666; font-size: 12px; }
-  .texto { margin-top: 4px; overflow-wrap: anywhere; }
-</style>
+<meta name="color-scheme" content="dark light">
+<title>Ceneka Reader</title>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<h1>Ceneka Reader: prueba de la función intermediaria</h1>
-<p class="muted">Hace una sola petición por clic a <code>/api/ceneka</code> (la función que consulta a Ceneka).</p>
+<header class="barra">
+  <h1>Ceneka Reader</h1>
+  <form id="form-perfil" class="fila">
+    <label class="sr-only" for="perfil">URL o nombre del perfil de Ceneka</label>
+    <input id="perfil" type="text" placeholder="https://ceneka.net/NombreDelPerfil" autocomplete="off" spellcheck="false">
+    <button id="btn-actualizar" type="submit" class="primario">Cargar / actualizar</button>
+  </form>
+  <p id="estado" role="status" aria-live="polite"></p>
+  <p id="ultima" class="muted"></p>
+  <p id="aviso-almacenamiento" class="aviso" hidden>No se pudo guardar en este navegador (almacenamiento lleno o bloqueado). Exportá tus datos desde Ajustes.</p>
+  <p id="aviso-datos" class="aviso" hidden>Los datos guardados de este perfil no se pudieron leer (estaban dañados o eran de una versión anterior). Se conservó una copia aparte en el navegador y se empezó de cero.</p>
+</header>
 
-<div class="row">
-  <div><label for="u">Perfil (u)</label><input id="u" value="SarubbiB"></div>
-  <div><label for="p">p</label><input id="p" type="number" value="1" min="1"></div>
-  <div><label for="limit">limit</label><input id="limit" type="number" value="4" min="1"></div>
-</div>
-<label for="clave">Clave (solo si configuraste CENEKA_READER_KEY)</label>
-<input id="clave" type="password" autocomplete="off">
-<button id="go">Probar una petición</button>
+<section id="barra-herramientas" class="herramientas" aria-label="Búsqueda y filtros">
+  <p id="contadores" class="muted"></p>
+  <div class="fila filtros">
+    <label class="sr-only" for="buscar">Buscar por remitente o contenido</label>
+    <input id="buscar" type="search" placeholder="Buscar por remitente o texto" autocomplete="off">
+    <label class="sr-only" for="f-estado">Estado de lectura</label>
+    <select id="f-estado">
+      <option value="todos">Todos</option>
+      <option value="nuevos">No leídos</option>
+      <option value="leidos">Leídos</option>
+    </select>
+    <label class="chk"><input id="f-enlaces" type="checkbox"> Solo con enlaces</label>
+    <label class="chk">Importe mínimo
+      <input id="f-minimo" type="number" min="0" step="1" inputmode="numeric" placeholder="0">
+    </label>
+    <label class="chk"><input id="chk-auto" type="checkbox" checked> Actualizar solo cada 3 min</label>
+    <button id="btn-marcar-visibles" type="button">Marcar visibles como leídos</button>
+  </div>
+</section>
 
-<div id="estado" class="box">Esperando.</div>
-<div id="lista"></div>
-<label for="raw">Respuesta cruda</label>
-<textarea id="raw" readonly></textarea>
+<main>
+  <p id="vacio" class="vacio">Pegá la URL de un perfil de Ceneka y tocá <strong>Cargar / actualizar</strong>. La primera vez se descargan las últimas 24 horas y se conservan 7 días.</p>
+  <div id="lista"></div>
+  <div id="centinela" aria-hidden="true"></div>
+</main>
+
+<footer>
+  <details id="ajustes">
+    <summary>Ajustes y datos</summary>
+    <div class="ajustes">
+      <label for="tema">Tema</label>
+      <select id="tema">
+        <option value="oscuro">Oscuro</option>
+        <option value="claro">Claro</option>
+        <option value="auto">Automático (según el sistema)</option>
+      </select>
+      <label for="clave">Clave de acceso (solo si el servidor la exige)</label>
+      <input id="clave" type="password" autocomplete="off" placeholder="CENEKA_READER_KEY">
+      <p class="muted">La clave y los mensajes se guardan únicamente en este navegador. Los mensajes con más de 7 días se descartan solos.</p>
+      <div class="fila">
+        <button id="btn-exportar" type="button">Exportar datos</button>
+        <label class="boton" for="archivo-importar">Importar datos</label>
+        <input id="archivo-importar" type="file" accept="application/json,.json" hidden>
+        <button id="btn-borrar" type="button" class="peligro">Borrar datos de este perfil</button>
+      </div>
+      <p class="muted"><a href="prueba.html">Página de prueba de la función intermediaria</a></p>
+    </div>
+  </details>
+</footer>
 
 <script src="parser.js"></script>
-<script>
-const $ = (id) => document.getElementById(id);
-
-async function huella(texto) {
-  try {
-    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(texto));
-    return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 12);
-  } catch { return 'n/d'; }
-}
-
-function pintarTexto(contenedor, texto) {
-  for (const parte of CenekaParser.dividirEnlaces(texto)) {
-    if (parte.tipo === 'enlace') {
-      const a = document.createElement('a');
-      a.href = parte.valor;
-      a.textContent = parte.valor;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      contenedor.appendChild(a);
-    } else {
-      contenedor.appendChild(document.createTextNode(parte.valor));
-    }
-  }
-}
-
-$('go').onclick = async () => {
-  const est = $('estado');
-  est.className = 'box';
-  est.textContent = 'Consultando...';
-  $('lista').replaceChildren();
-  $('raw').value = '';
-
-  const params = new URLSearchParams({ u: $('u').value.trim(), p: $('p').value, limit: $('limit').value });
-  const headers = {};
-  if ($('clave').value) headers['x-reader-key'] = $('clave').value;
-
-  try {
-    const r = await fetch('/api/ceneka?' + params, { headers, cache: 'no-store' });
-    const cuerpo = await r.text();
-    $('raw').value = cuerpo;
-
-    if (!r.ok) {
-      est.className = 'box bad';
-      est.textContent = 'La función respondió HTTP ' + r.status + '\n' + cuerpo;
-      return;
-    }
-
-    const mensajes = CenekaParser.parsearMensajes(cuerpo);
-    est.className = 'box ok';
-    est.textContent =
-      'OK: HTTP ' + r.status + ' | ' + cuerpo.length + ' bytes | mensajes parseados: ' + mensajes.length +
-      (mensajes.length ? '' : '\nLlegó respuesta pero el parser no encontró mensajes: pegame la respuesta cruda.');
-
-    for (const m of mensajes) {
-      const div = document.createElement('div');
-      div.className = 'msg';
-      const b = document.createElement('b');
-      b.textContent = m.importe;
-      const meta = document.createElement('span');
-      meta.className = 'muted';
-      meta.textContent = '  ' + m.antiguedad + ' | ' + m.remitente + ' | huella ' +
-        await huella([m.remitente, m.importe, m.contenido].join('|'));
-      const t = document.createElement('div');
-      t.className = 'texto';
-      pintarTexto(t, m.contenido);
-      div.append(b, meta, t);
-      $('lista').appendChild(div);
-    }
-  } catch (e) {
-    est.className = 'box bad';
-    est.textContent = 'No se pudo llamar a la función: ' + e.name + ': ' + e.message;
-  }
-};
-</script>
+<script src="core.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

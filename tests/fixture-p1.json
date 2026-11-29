@@ -1,0 +1,7 @@
+[
+  {"id":9001,"monto":"0.1","fecha":"Hace 5 minutos","nombre":"Usuario_A","mensaje":"Mensaje de prueba https:\/\/example.com\/uno","valor":"160.80","privado":0},
+  {"id":9000,"monto":"1.2","fecha":"Hace 2 horas","nombre":"Usuario_B","mensaje":"Texto con tildes y ñ: ¿cómo andás? 🕷️ mirá https:\/\/example.org\/v?id=abc&t=3988","valor":"2000.00","privado":0},
+  {"id":8998,"monto":"0.05","fecha":"Hace 6 días","nombre":"Usuario_C","mensaje":"línea uno\nlínea dos\n\nlínea cuatro","valor":"85.50","privado":0},
+  {"id":8997,"monto":"0.3","fecha":"Hace 44 segundos","nombre":"Usuario_D","mensaje":"este texto es privado y no debe mostrarse","valor":"500.00","privado":1,"email":"nadie@example.com"},
+  {"id":8996,"monto":"0.1","fecha":"Hace 1 hora","nombre":"<b>Usuario_E</b>","mensaje":"<script>alert(1)<\/script> texto","valor":"160.99","privado":0}
+]

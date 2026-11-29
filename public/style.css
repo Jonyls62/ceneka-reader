@@ -1,0 +1,121 @@
+:root {
+  /* Tema claro */
+  --fondo: #ffffff;
+  --superficie: #f6f7f9;
+  --texto: #1a1d21;
+  --suave: #5f6670;
+  --borde: #dde1e6;
+  --acento: #c4440f;
+  --acento-fondo: #fdece4;
+  --peligro: #b3261e;
+  --ok: #1f7a3d;
+  --enlace: #1556b8;
+}
+:root[data-tema="oscuro"] {
+  --fondo: #14161a;
+  --superficie: #1d2025;
+  --texto: #e8eaed;
+  --suave: #9aa1ab;
+  --borde: #2e333a;
+  --acento: #ff8a5c;
+  --acento-fondo: #2c2019;
+  --peligro: #ff8a80;
+  --ok: #6fd48e;
+  --enlace: #8ab4f8;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-tema="auto"] {
+    --fondo: #14161a;
+    --superficie: #1d2025;
+    --texto: #e8eaed;
+    --suave: #9aa1ab;
+    --borde: #2e333a;
+    --acento: #ff8a5c;
+    --acento-fondo: #2c2019;
+    --peligro: #ff8a80;
+    --ok: #6fd48e;
+    --enlace: #8ab4f8;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--fondo);
+  color: var(--texto);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+header.barra, .herramientas, main, footer {
+  max-width: 800px;
+  margin: 0 auto;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+h1 { font-size: 22px; margin: 18px 0 10px; }
+.muted { color: var(--suave); font-size: 13px; margin: 4px 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.fila { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+input[type="text"], input[type="search"], input[type="password"], input[type="number"], select {
+  font: inherit;
+  padding: 8px 10px;
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+  background: var(--fondo);
+  color: var(--texto);
+  min-width: 0;
+}
+#perfil { flex: 1 1 280px; }
+#buscar { flex: 1 1 200px; }
+#f-minimo { width: 90px; }
+button, .boton {
+  font: inherit;
+  padding: 8px 12px;
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+  background: var(--superficie);
+  color: var(--texto);
+  cursor: pointer;
+}
+button:hover, .boton:hover { border-color: var(--acento); }
+button:disabled { opacity: .6; cursor: progress; }
+button.primario { background: var(--acento); border-color: var(--acento); color: #14161a; font-weight: 600; }
+:root:not([data-tema="oscuro"]) button.primario { color: #fff; }
+button.peligro { color: var(--peligro); }
+:focus-visible { outline: 2px solid var(--enlace); outline-offset: 2px; }
+.chk { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; }
+
+#estado { min-height: 1.5em; margin: 8px 0 0; font-size: 14px; }
+#estado.ok { color: var(--ok); }
+#estado.error { color: var(--peligro); }
+#estado.aviso { color: var(--acento); }
+.aviso { background: var(--acento-fondo); border: 1px solid var(--acento); border-radius: 8px; padding: 8px 10px; font-size: 14px; }
+
+.herramientas { position: sticky; top: 0; background: var(--fondo); padding-top: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--borde); z-index: 2; }
+.filtros { margin-top: 4px; }
+
+.vacio { color: var(--suave); padding: 24px 0; }
+/* El desplazamiento al llegar mensajes nuevos se compensa desde app.js. */
+#lista { overflow-anchor: none; }
+.msg { padding: 12px 0 12px 12px; border-bottom: 1px solid var(--borde); border-left: 4px solid transparent; }
+.msg.no-leido { border-left-color: var(--acento); }
+.msg.leido { opacity: .7; }
+.msg-cab { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.importe { font-size: 19px; font-weight: 700; color: var(--acento); }
+.remitente { font-weight: 600; overflow-wrap: anywhere; }
+.antig { color: var(--suave); font-size: 12px; margin-left: auto; }
+.texto { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.texto a { color: var(--enlace); }
+.btn-copiar { margin-left: 6px; padding: 0 6px; font-size: 11px; border-radius: 6px; vertical-align: middle; }
+.msg-pie { margin-top: 8px; }
+.btn-leido { font-size: 13px; padding: 4px 10px; }
+
+footer { padding-top: 24px; padding-bottom: 48px; }
+summary { cursor: pointer; color: var(--suave); }
+.ajustes { margin-top: 10px; display: grid; gap: 8px; max-width: 460px; }
+
+@media (max-width: 520px) {
+  h1 { font-size: 19px; }
+  .antig { margin-left: 0; width: 100%; }
+}
+
+.texto em { color: var(--suave); }

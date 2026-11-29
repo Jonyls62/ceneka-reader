@@ -89,6 +89,8 @@
       clave: $('clave').value,
       auto: $('chk-auto').checked,
       tema: $('tema').value,
+      orden: $('f-orden').value,
+      moneda: $('f-moneda').value,
     });
   }
   function aplicarTema() {
@@ -184,6 +186,7 @@
     if (ocupado) return false;
     ocupado = true;
     $('btn-actualizar').disabled = true;
+    $('btn-flotante').disabled = true;
     peticiones = 0;
     mostrarEstado(auto ? 'Actualización automática…' : 'Conectando…');
     let ok = false;
@@ -193,8 +196,12 @@
 
       let nuevos = res.nuevos;
       let aviso = '';
-      if (esPrimera) {
+           if (esPrimera) {
         nuevos = nuevos.filter((d) => C.dentroDeVentana(d, VENTANA_INICIAL_H));
+        if (res.tope) {
+          aviso = ' Se alcanzó el tope de ' + PAGINAS_MAX + ' páginas (' + (PAGINAS_MAX * LIMITE) +
+            ' mensajes) sin llegar a las ' + VENTANA_INICIAL_H + ' h: pueden faltar los más antiguos.';
+        }
       } else if (!res.encontroConocido && nuevos.length) {
         aviso = res.tope
           ? ' Se alcanzó el tope de ' + PAGINAS_MAX + ' páginas sin encontrar ningún mensaje ya guardado: pueden faltar mensajes intermedios.'
@@ -241,6 +248,7 @@
     } finally {
       ocupado = false;
       $('btn-actualizar').disabled = false;
+      $('btn-flotante').disabled = false;
       ultimoIntento = Date.now();
       programarAuto();
     }
@@ -272,7 +280,6 @@
       estado: $('f-estado').value,
       texto: $('buscar').value,
       soloEnlaces: $('f-enlaces').checked,
-      minimo: $('f-minimo').value,
     };
   }
 
@@ -306,12 +313,14 @@
     const art = document.createElement('article');
     art.className = 'msg ' + (m.leido ? 'leido' : 'no-leido');
     art.dataset.id = String(m.id);
+    const nivel = C.nivelMonto(m.monto);
+    if (nivel) art.dataset.nivel = String(nivel);
 
     const cab = document.createElement('div');
     cab.className = 'msg-cab';
     const importe = document.createElement('span');
     importe.className = 'importe';
-    importe.textContent = m.importe;
+    importe.textContent = C.textoImporte(m, $('f-moneda').value);
     const remitente = document.createElement('span');
     remitente.className = 'remitente';
     remitente.textContent = m.remitente;
@@ -357,6 +366,7 @@
   function actualizarContadores() {
     const total = estado ? estado.mensajes.length : 0;
     const sinLeer = estado ? estado.mensajes.filter((m) => !m.leido).length : 0;
+    $('flotante-cuenta').textContent = sinLeer ? '· ' + sinLeer + ' sin leer' : '';
     $('contadores').textContent = total
       ? plural(total, 'mensaje', 'mensajes') + ' · ' + sinLeer + ' sin leer · mostrando ' + visibles.length
       : '';
@@ -371,7 +381,7 @@
   // `minimo`: cantidad de mensajes que deben quedar dibujados (para no perder
   // el lugar de lectura cuando el usuario ya había bajado mucho).
   function render(minimo = 0) {
-    visibles = estado ? C.filtrar(estado.mensajes, leerFiltros()) : [];
+    visibles = estado ? C.ordenar(C.filtrar(estado.mensajes, leerFiltros()), $('f-orden').value) : [];
     renderizados = 0;
     $('lista').replaceChildren();
     $('vacio').hidden = !!(estado && estado.mensajes.length);
@@ -392,7 +402,8 @@
     let idAncla = null;
     let topAntes = 0;
     if ((window.scrollY || 0) > 80) {
-      const linea = $('barra-herramientas').getBoundingClientRect().bottom;
+      // Con la barra de herramientas ya fuera de pantalla, la línea de lectura es el borde superior.
+      const linea = Math.max(0, $('barra-herramientas').getBoundingClientRect().bottom);
       for (const art of lista.children) {
         const r = art.getBoundingClientRect();
         if (r.bottom > linea) {
@@ -402,7 +413,8 @@
         }
       }
     }
-    const minimo = renderizados + agregados;
+    // Con el más nuevo arriba, los mensajes nuevos se dibujan primero y empujan al resto.
+    const minimo = renderizados + ($('f-orden').value === 'nuevos' ? agregados : 0);
     cambiar();
     render(minimo);
     if (idAncla) {
@@ -527,6 +539,8 @@
       if (typeof cfg.clave === 'string') $('clave').value = cfg.clave;
       if (typeof cfg.auto === 'boolean') $('chk-auto').checked = cfg.auto;
       if (cfg.tema === 'claro' || cfg.tema === 'auto' || cfg.tema === 'oscuro') $('tema').value = cfg.tema;
+      if (cfg.orden === 'viejos' || cfg.orden === 'nuevos') $('f-orden').value = cfg.orden;
+      if (cfg.moneda === 'ars' || cfg.moneda === 'usd') $('f-moneda').value = cfg.moneda;
       if (typeof cfg.perfil === 'string' && C.PERFIL_RE.test(cfg.perfil)) {
         $('perfil').value = cfg.perfil;
         estado = cargarEstado(cfg.perfil);
@@ -543,8 +557,7 @@
     render();
     programarAuto();
 
-    $('form-perfil').addEventListener('submit', (e) => {
-      e.preventDefault();
+    function pedirActualizacion() {
       const perfil = extraerPerfilActual();
       if (!perfil) {
         mostrarEstado('Ingresá la URL de un perfil de Ceneka (por ejemplo https://ceneka.net/NombreDelPerfil).', 'error');
@@ -556,15 +569,41 @@
         render();
       }
       actualizar(perfil);
+    }
+    $('form-perfil').addEventListener('submit', (e) => {
+      e.preventDefault();
+      pedirActualizacion();
     });
+    $('btn-flotante').addEventListener('click', pedirActualizacion);
+
+    // El botón flotante solo aparece cuando el de arriba ya salió de pantalla.
+    let pendienteScroll = false;
+    function revisarBotonFlotante() {
+      pendienteScroll = false;
+      $('btn-flotante').hidden = !($('btn-actualizar').getBoundingClientRect().bottom < 0);
+    }
+    window.addEventListener('scroll', () => {
+      if (pendienteScroll) return;
+      pendienteScroll = true;
+      requestAnimationFrame(revisarBotonFlotante);
+    }, { passive: true });
+    window.addEventListener('resize', revisarBotonFlotante);
+    revisarBotonFlotante();
 
     let espera = null;
     $('buscar').addEventListener('input', () => {
       clearTimeout(espera);
       espera = setTimeout(() => render(), 150);
     });
-    for (const id of ['f-estado', 'f-enlaces', 'f-minimo']) {
+    for (const id of ['f-estado', 'f-enlaces']) {
       $(id).addEventListener('input', () => render());
+    }
+    // Orden y moneda son preferencias: se recuerdan. Se mantiene hasta donde se había bajado.
+    for (const id of ['f-orden', 'f-moneda']) {
+      $(id).addEventListener('input', () => {
+        guardarConfig();
+        render();
+      });
     }
     $('btn-marcar-visibles').addEventListener('click', marcarVisiblesLeidos);
 

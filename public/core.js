@@ -54,6 +54,29 @@
     return '$ ' + String(entero).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   }
 
+  // 0.1 -> "US$ 0,10"; 1250 -> "US$ 1.250,00"
+  function formatearDolares(n) {
+    if (typeof n !== 'number' || !Number.isFinite(n)) return 'US$ —'; // sin dato: no se inventa 0
+    const v = n;
+    const [ent, dec] = Math.abs(v).toFixed(2).split('.');
+    return (v < 0 ? '-' : '') + 'US$ ' + ent.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ',' + dec;
+  }
+
+  // Importe a mostrar según la moneda elegida: 'ars' (valor) o 'usd' (monto).
+  function textoImporte(m, moneda) {
+    return moneda === 'usd' ? formatearDolares(m.monto) : formatearImporte(m.importeNum);
+  }
+
+  // Nivel de color de una donación (0 = sin color, 1..5 = de menor a mayor).
+  // Se calcula siempre sobre el monto en dólares, sin importar la moneda que se muestre,
+  // para que un mismo color signifique siempre lo mismo.
+  const UMBRALES_USD = [1, 5, 10, 25, 50];
+  function nivelMonto(monto) {
+    const v = Number(monto);
+    if (!Number.isFinite(v)) return 0;
+    return UMBRALES_USD.filter((u) => v >= u).length;
+  }
+
   function crearEstadoVacio(perfil) {
     return { version: VERSION, perfil, ultimaActualizacion: null, mensajes: [] };
   }
@@ -98,21 +121,25 @@
     return edad === null || edad <= horas * HORA_MS;
   }
 
-  // f: { estado: 'todos'|'nuevos'|'leidos', texto, soloEnlaces, minimo }
+  // f: { estado: 'todos'|'nuevos'|'leidos', texto, soloEnlaces }
   function filtrar(mensajes, f = {}) {
     const palabras = sinAcentos(f.texto).split(/\s+/).filter(Boolean);
-    const minimo = Number(f.minimo) > 0 ? Number(f.minimo) : 0;
     return mensajes.filter((m) => {
       if (f.estado === 'nuevos' && m.leido) return false;
       if (f.estado === 'leidos' && !m.leido) return false;
       if (f.soloEnlaces && !/https?:\/\/\S/i.test(m.contenido)) return false;
-      if (minimo && !(m.importeNum >= minimo)) return false;
       if (palabras.length) {
         const pajar = sinAcentos(m.remitente + ' ' + m.contenido);
         if (!palabras.every((p) => pajar.includes(p))) return false;
       }
       return true;
     });
+  }
+
+  // orden: 'viejos' (el más antiguo primero) o 'nuevos' (el más reciente primero).
+  // El id de Ceneka crece con el tiempo, así que ordenar por id es ordenar por llegada.
+  function ordenar(mensajes, orden) {
+    return mensajes.slice().sort((a, b) => (orden === 'nuevos' ? b.id - a.id : a.id - b.id));
   }
 
   // Retención: descarta los mensajes con más de `dias` días (fecha aproximada).
@@ -194,6 +221,11 @@
     extraerPerfil,
     parsearAntiguedad,
     formatearImporte,
+    formatearDolares,
+    textoImporte,
+    UMBRALES_USD,
+    nivelMonto,
+    ordenar,
     crearEstadoVacio,
     idsConocidos,
     agregarNuevos,

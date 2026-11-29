@@ -33,9 +33,16 @@
       <option value="leidos">Leídos</option>
     </select>
     <label class="chk"><input id="f-enlaces" type="checkbox"> Solo con enlaces</label>
-    <label class="chk">Importe mínimo
-      <input id="f-minimo" type="number" min="0" step="1" inputmode="numeric" placeholder="0">
-    </label>
+    <label class="sr-only" for="f-orden">Orden</label>
+    <select id="f-orden">
+      <option value="viejos">Más viejos primero</option>
+      <option value="nuevos">Más nuevos primero</option>
+    </select>
+    <label class="sr-only" for="f-moneda">Moneda mostrada</label>
+    <select id="f-moneda">
+      <option value="ars">Importes en pesos</option>
+      <option value="usd">Importes en dólares</option>
+    </select>
     <label class="chk"><input id="chk-auto" type="checkbox" checked> Actualizar solo cada 3 min</label>
     <button id="btn-marcar-visibles" type="button">Marcar visibles como leídos</button>
   </div>
@@ -46,6 +53,10 @@
   <div id="lista"></div>
   <div id="centinela" aria-hidden="true"></div>
 </main>
+
+<button id="btn-flotante" type="button" class="primario flotante" hidden>
+  Actualizar <span id="flotante-cuenta"></span>
+</button>
 
 <footer>
   <details id="ajustes">

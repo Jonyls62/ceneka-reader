@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ceneka Reader - prueba</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 760px; margin: 24px auto; padding: 0 16px; color: #1a1a1a; }
+  h1 { font-size: 20px; }
+  label { display: block; margin-top: 12px; font-weight: 600; }
+  input { padding: 6px 8px; width: 100%; box-sizing: border-box; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; }
+  .row > div { flex: 1; min-width: 120px; }
+  button { margin-top: 14px; padding: 8px 16px; cursor: pointer; }
+  .box { margin-top: 16px; padding: 10px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fafafa; white-space: pre-wrap; word-break: break-word; }
+  .ok { border-color: #2e7d32; background: #edf7ee; }
+  .bad { border-color: #c62828; background: #fdeeee; }
+  textarea { width: 100%; height: 200px; box-sizing: border-box; font: 12px monospace; }
+  .msg { border-bottom: 1px solid #ddd; padding: 10px 0; }
+  .msg b { font-size: 17px; }
+  .muted { color: #666; font-size: 12px; }
+  .texto { margin-top: 4px; overflow-wrap: anywhere; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>Ceneka Reader: prueba de la función intermediaria</h1>
+<p class="muted">Hace una sola petición por clic a <code>/api/ceneka</code> (la función que consulta a Ceneka). <a href="./">Volver al lector</a></p>
+
+<div class="row">
+  <div><label for="u">Perfil (u)</label><input id="u" value="SarubbiB"></div>
+  <div><label for="p">p</label><input id="p" type="number" value="1" min="1"></div>
+  <div><label for="limit">limit</label><input id="limit" type="number" value="4" min="1" max="50"></div>
+</div>
+<label for="clave">Clave (solo si configuraste CENEKA_READER_KEY)</label>
+<input id="clave" type="password" autocomplete="off">
+<button id="go">Probar una petición</button>
+
+<div id="estado" class="box">Esperando.</div>
+<div id="lista"></div>
+<label for="raw">Respuesta cruda del intermediario</label>
+<textarea id="raw" readonly></textarea>
+
+<script src="parser.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+
+function pintarTexto(contenedor, texto) {
+  for (const parte of CenekaParser.dividirEnlaces(texto)) {
+    if (parte.tipo === 'enlace') {
+      const a = document.createElement('a');
+      a.href = parte.valor;
+      a.textContent = parte.valor;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      contenedor.appendChild(a);
+    } else {
+      contenedor.appendChild(document.createTextNode(parte.valor));
+    }
+  }
+}
+
+$('go').onclick = async () => {
+  const est = $('estado');
+  est.className = 'box';
+  est.textContent = 'Consultando...';
+  $('lista').replaceChildren();
+  $('raw').value = '';
+
+  const params = new URLSearchParams({ u: $('u').value.trim(), p: $('p').value, limit: $('limit').value });
+  const headers = {};
+  if ($('clave').value) headers['x-reader-key'] = $('clave').value;
+
+  try {
+    const r = await fetch('/api/ceneka?' + params, { headers, cache: 'no-store' });
+    const cuerpo = await r.text();
+    $('raw').value = cuerpo;
+
+    if (!r.ok) {
+      est.className = 'box bad';
+      est.textContent = 'La función respondió HTTP ' + r.status + '\n' + cuerpo;
+      return;
+    }
+
+    const lista = CenekaParser.validarBorradores(JSON.parse(cuerpo));
+    if (lista === null) throw new Error('la respuesta no es una lista');
+    est.className = 'box ok';
+    est.textContent = 'OK: HTTP ' + r.status + ' | ' + cuerpo.length + ' bytes | donaciones: ' + lista.length;
+
+    for (const m of lista) {
+      const div = document.createElement('div');
+      div.className = 'msg';
+      const b = document.createElement('b');
+      b.textContent = '$ ' + Math.round(m.importeNum);
+      const meta = document.createElement('span');
+      meta.className = 'muted';
+      meta.textContent = '  id ' + m.id + ' | ' + m.antiguedad + ' | ' + m.remitente;
+      const t = document.createElement('div');
+      t.className = 'texto';
+      if (m.privado) t.textContent = '(mensaje privado: no se muestra)';
+      else pintarTexto(t, m.contenido);
+      div.append(b, meta, t);
+      $('lista').appendChild(div);
+    }
+  } catch (e) {
+    est.className = 'box bad';
+    est.textContent = 'No se pudo llamar a la función: ' + e.name + ': ' + e.message;
+  }
+};
+</script>
+</body>
+</html>

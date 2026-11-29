@@ -121,15 +121,42 @@ test('filtrar por texto ignora mayúsculas y acentos, en remitente y contenido',
   assert.equal(C.filtrar(m, { texto: 'nada' }).length, 0);
 });
 
-test('filtrar por estado, enlaces e importe mínimo', () => {
+test('filtrar por estado y enlaces', () => {
   const m = estadoDePrueba().mensajes;
   m[0].leido = true;
   assert.equal(C.filtrar(m, { estado: 'nuevos' }).length, 2);
   assert.equal(C.filtrar(m, { estado: 'leidos' }).length, 1);
   assert.equal(C.filtrar(m, { estado: 'todos' }).length, 3);
   assert.equal(C.filtrar(m, { soloEnlaces: true }).length, 1);
-  assert.equal(C.filtrar(m, { minimo: 100 }).length, 2);
-  assert.equal(C.filtrar(m, { minimo: 100, texto: 'beto', estado: 'nuevos' }).length, 1);
+  assert.equal(C.filtrar(m, { texto: 'beto', estado: 'nuevos' }).length, 1);
+  assert.equal(C.filtrar(m, { minimo: 99999 }).length, 3, 'el importe mínimo ya no filtra');
+});
+
+test('ordenar por llegada: id ascendente (viejos) o descendente (nuevos), sin mutar la entrada', () => {
+  const l = [{ id: 3 }, { id: 9 }, { id: 5 }];
+  assert.deepEqual(C.ordenar(l, 'viejos').map((x) => x.id), [3, 5, 9]);
+  assert.deepEqual(C.ordenar(l, 'nuevos').map((x) => x.id), [9, 5, 3]);
+  assert.deepEqual(l.map((x) => x.id), [3, 9, 5]);
+});
+
+test('formatearDolares y textoImporte según la moneda', () => {
+  assert.equal(C.formatearDolares(0.1), 'US$ 0,10');
+  assert.equal(C.formatearDolares(12.5), 'US$ 12,50');
+  assert.equal(C.formatearDolares(1250), 'US$ 1.250,00');
+  assert.equal(C.formatearDolares(null), 'US$ —');
+  assert.equal(C.formatearDolares(undefined), 'US$ —');
+  const m = { importeNum: 160.8, monto: 0.1 };
+  assert.equal(C.textoImporte(m, 'ars'), '$ 161');
+  assert.equal(C.textoImporte(m, 'usd'), 'US$ 0,10');
+  assert.equal(C.textoImporte({ importeNum: 5, monto: null }, 'usd'), 'US$ —');
+});
+
+test('nivelMonto: tramos fijos en dólares (1, 5, 10, 25, 50), el límite inferior pertenece al nivel', () => {
+  const casos = [[0, 0], [0.99, 0], [1, 1], [4.99, 1], [5, 2], [9.99, 2], [10, 3], [24.99, 3], [25, 4], [49.99, 4], [50, 5], [5000, 5]];
+  for (const [monto, nivel] of casos) assert.equal(C.nivelMonto(monto), nivel, 'monto ' + monto);
+  assert.equal(C.nivelMonto(null), 0);
+  assert.equal(C.nivelMonto(undefined), 0);
+  assert.equal(C.nivelMonto(NaN), 0);
 });
 
 test('purgarAntiguos descarta lo que supera los 7 días y no toca el resto', () => {

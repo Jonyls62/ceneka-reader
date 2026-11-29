@@ -45,7 +45,9 @@ function crearServidor(mensajes, { tope = Infinity } = {}) {
   return servidor;
 }
 
-async function abrirApp(servidor, almacenamientoPrevio = {}, { autoMs } = {}) {
+// Por defecto la app muestra el más viejo primero; la mayoría de estos tests fueron
+// escritos con el más nuevo arriba, así que lo piden salvo que indiquen otra cosa.
+async function abrirApp(servidor, almacenamientoPrevio = {}, { autoMs, orden = 'nuevos' } = {}) {
   const html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
   const w = dom.window;
@@ -55,6 +57,11 @@ async function abrirApp(servidor, almacenamientoPrevio = {}, { autoMs } = {}) {
   w.confirm = () => true;
   if (autoMs) w.CENEKA_AUTO_MS = autoMs;
   for (const f of SCRIPTS) w.eval(fs.readFileSync(path.join(PUBLIC, f), 'utf8'));
+  const selOrden = w.document.getElementById('f-orden');
+  if (orden !== 'defecto' && selOrden.value !== orden) {
+    selOrden.value = orden;
+    selOrden.dispatchEvent(new w.Event('input', { bubbles: true }));
+  }
   return { dom, w, doc: w.document };
 }
 
@@ -287,12 +294,8 @@ test('búsqueda y filtros', async () => {
     assert.equal(articulos(app).length, 3); // mensajes 0, 5 y 10 tienen enlace
 
     doc.getElementById('f-enlaces').checked = false;
-    doc.getElementById('f-minimo').value = '110';
-    disparar('f-minimo');
-    assert.equal(articulos(app).length, 2); // importes 110 y 111
-
-    doc.getElementById('f-minimo').value = '';
-    disparar('f-minimo');
+    disparar('f-enlaces');
+    assert.equal(doc.getElementById('f-minimo'), null, 'el filtro de importe mínimo ya no existe');
     articulos(app)[0].querySelector('button[data-accion="leido"]').click();
     doc.getElementById('f-estado').value = 'nuevos';
     disparar('f-estado');
@@ -569,4 +572,168 @@ test('exportar e importar: ida y vuelta conserva mensajes y estados de lectura',
       assert.match(estadoTexto(otra), /Datos importados: 4 mensajes/);
     } finally { otra.w.close(); }
   } finally { app.w.close(); }
+});
+
+// ---------- Mejoras v0.4.0 ----------
+
+test('por defecto el más viejo va primero y la preferencia de orden se recuerda', async () => {
+  const servidor = crearServidor(Array.from({ length: 5 }, (_, i) => mensaje(i)));
+  const app = await abrirApp(servidor, {}, { orden: 'defecto' });
+  try {
+    await actualizar(app);
+    assert.equal(app.doc.getElementById('f-orden').value, 'viejos');
+    assert.deepEqual(remitentes(app), ['Usuario 4', 'Usuario 3', 'Usuario 2', 'Usuario 1', 'Usuario 0']);
+
+    const sel = app.doc.getElementById('f-orden');
+    sel.value = 'nuevos';
+    sel.dispatchEvent(new app.w.Event('input', { bubbles: true }));
+    assert.deepEqual(remitentes(app), ['Usuario 0', 'Usuario 1', 'Usuario 2', 'Usuario 3', 'Usuario 4']);
+    assert.equal(JSON.parse(app.w.localStorage.getItem(CLAVE_CONFIG)).orden, 'nuevos');
+
+    // Al reabrir se respeta lo elegido.
+    const config = app.w.localStorage.getItem(CLAVE_CONFIG);
+    const estadoGuardado = app.w.localStorage.getItem(CLAVE_ESTADO);
+    const otra = await abrirApp(servidor, { [CLAVE_CONFIG]: config, [CLAVE_ESTADO]: estadoGuardado }, { orden: 'defecto' });
+    try {
+      assert.equal(otra.doc.getElementById('f-orden').value, 'nuevos');
+      assert.equal(remitentes(otra)[0], 'Usuario 0');
+    } finally { otra.w.close(); }
+  } finally { app.w.close(); }
+});
+
+test('cola: con "No leídos" y más viejo primero se lee en orden de llegada', async () => {
+  const servidor = crearServidor(Array.from({ length: 6 }, (_, i) => mensaje(i)));
+  const app = await abrirApp(servidor, {}, { orden: 'defecto' });
+  try {
+    await actualizar(app);
+    articulos(app)[0].querySelector('button[data-accion="leido"]').click(); // el más viejo
+    const f = app.doc.getElementById('f-estado');
+    f.value = 'nuevos';
+    f.dispatchEvent(new app.w.Event('input', { bubbles: true }));
+    assert.equal(remitentes(app)[0], 'Usuario 4', 'el próximo de la cola es el siguiente más viejo');
+    assert.equal(articulos(app).length, 5);
+  } finally { app.w.close(); }
+});
+
+test('más viejo primero: los mensajes nuevos se agregan al final y la lectura no se mueve', async () => {
+  const servidor = crearServidor(Array.from({ length: 30 }, (_, i) => mensaje(i)));
+  const app = await abrirApp(servidor, {}, { orden: 'defecto' });
+  try {
+    await actualizar(app);
+    const { w, doc } = app;
+    let scroll = 500;
+    const saltos = [];
+    Object.defineProperty(w, 'scrollY', { get: () => scroll, configurable: true });
+    w.scrollBy = (x, y) => { saltos.push(y); scroll += y; };
+    w.Element.prototype.getBoundingClientRect = function () {
+      if (this.tagName === 'ARTICLE') {
+        const i = [...doc.querySelectorAll('#lista article')].indexOf(this);
+        return { top: i * 100 - scroll, bottom: i * 100 + 90 - scroll, height: 90 };
+      }
+      return { top: 0, bottom: 0, height: 0 };
+    };
+    const antes = remitentes(app).slice(0, 5);
+    servidor.mensajes.unshift(nuevo(101), nuevo(100));
+    await actualizar(app);
+    assert.deepEqual(saltos, [], 'no hace falta compensar nada');
+    assert.deepEqual(remitentes(app).slice(0, 5), antes, 'lo que ya estaba sigue en el mismo lugar');
+    assert.match(estadoTexto(app), /2 mensajes nuevos/);
+    // Al llegar al final de la lista, los nuevos están ahí.
+    const f = doc.getElementById('f-estado');
+    f.value = 'nuevos';
+    f.dispatchEvent(new w.Event('input', { bubbles: true }));
+    assert.equal(remitentes(app).at(-1), 'Usuario 101', 'el más reciente queda al final');
+  } finally { app.w.close(); }
+});
+
+test('moneda: pesos (valor) o dólares (monto), se recuerda, y el color no depende de la moneda', async () => {
+  const servidor = crearServidor([
+    mensaje(0, { importeNum: 160.8, monto: 0.1 }),   // sin color
+    mensaje(1, { importeNum: 8040, monto: 5 }),      // nivel 2
+    mensaje(2, { importeNum: 80400, monto: 50 }),    // nivel 5
+    mensaje(3, { importeNum: 3000, monto: null }),   // sin monto: sin color
+  ]);
+  const app = await abrirApp(servidor);
+  try {
+    await actualizar(app);
+    const importes = () => [...articulos(app)].map((a) => a.querySelector('.importe').textContent);
+    const niveles = () => [...articulos(app)].map((a) => a.dataset.nivel || '');
+    assert.deepEqual(importes(), ['$ 161', '$ 8.040', '$ 80.400', '$ 3.000']);
+    assert.deepEqual(niveles(), ['', '2', '5', '']);
+
+    const sel = app.doc.getElementById('f-moneda');
+    sel.value = 'usd';
+    sel.dispatchEvent(new app.w.Event('input', { bubbles: true }));
+    assert.deepEqual(importes(), ['US$ 0,10', 'US$ 5,00', 'US$ 50,00', 'US$ —']);
+    assert.deepEqual(niveles(), ['', '2', '5', ''], 'los mismos colores en las dos monedas');
+    assert.equal(JSON.parse(app.w.localStorage.getItem(CLAVE_CONFIG)).moneda, 'usd');
+  } finally { app.w.close(); }
+});
+
+test('moneda guardada se aplica al reabrir', async () => {
+  const servidor = crearServidor([mensaje(0, { importeNum: 160.8, monto: 0.1 })]);
+  const app = await abrirApp(servidor);
+  try {
+    await actualizar(app);
+    const sel = app.doc.getElementById('f-moneda');
+    sel.value = 'usd';
+    sel.dispatchEvent(new app.w.Event('input', { bubbles: true }));
+    await esperar(400);
+    const otra = await abrirApp(servidor, {
+      [CLAVE_CONFIG]: app.w.localStorage.getItem(CLAVE_CONFIG),
+      [CLAVE_ESTADO]: app.w.localStorage.getItem(CLAVE_ESTADO),
+    });
+    try {
+      assert.equal(otra.doc.getElementById('f-moneda').value, 'usd');
+      assert.equal(otra.doc.querySelector('.importe').textContent, 'US$ 0,10');
+    } finally { otra.w.close(); }
+  } finally { app.w.close(); }
+});
+
+test('botón flotante: solo aparece cuando el de arriba sale de pantalla, actualiza y muestra los sin leer', async () => {
+  const servidor = crearServidor(Array.from({ length: 4 }, (_, i) => mensaje(i)));
+  const app = await abrirApp(servidor);
+  try {
+    const { w, doc } = app;
+    const flotante = doc.getElementById('btn-flotante');
+    assert.equal(flotante.hidden, true, 'al abrir no se ve');
+
+    await actualizar(app);
+    let arriba = 40; // posición inferior del botón de actualizar de arriba
+    const original = w.Element.prototype.getBoundingClientRect;
+    w.Element.prototype.getBoundingClientRect = function () {
+      if (this.id === 'btn-actualizar') return { top: arriba - 30, bottom: arriba, height: 30 };
+      return original.call(this);
+    };
+    const hayScroll = async () => { w.dispatchEvent(new w.Event('scroll')); await esperar(60); };
+
+    await hayScroll();
+    assert.equal(flotante.hidden, true, 'con el botón de arriba a la vista sigue oculto');
+
+    arriba = -10; // la barra salió de pantalla
+    await hayScroll();
+    assert.equal(flotante.hidden, false);
+    assert.match(flotante.textContent, /4 sin leer/);
+
+    const antes = servidor.pedidos.length;
+    servidor.mensajes.unshift(nuevo(9));
+    flotante.click();
+    const limite = Date.now() + 3000;
+    while (doc.getElementById('btn-actualizar').disabled || servidor.pedidos.length === antes) {
+      if (Date.now() > limite) throw new Error('no actualizó');
+      await esperar(5);
+    }
+    await esperar(20);
+    assert.equal(articulos(app).length, 5);
+    assert.match(flotante.textContent, /5 sin leer/);
+
+    arriba = 20; // vuelve a verse el de arriba
+    await hayScroll();
+    assert.equal(flotante.hidden, true);
+  } finally { app.w.close(); }
+});
+
+test('la barra de herramientas ya no queda pegada arriba', () => {
+  const css = fs.readFileSync(path.join(PUBLIC, 'style.css'), 'utf8');
+  assert.equal(/position:\s*sticky/.test(css), false);
 });

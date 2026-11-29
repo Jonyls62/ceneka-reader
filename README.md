@@ -4,20 +4,23 @@ Lector cómodo de los mensajes **públicos** de un perfil de Ceneka. Proyecto pe
 
 ## Qué hace
 
-- Lista continua, del más reciente al más antiguo, con cada mensaje completo (importe, antigüedad, remitente y texto), sin acordeones. Se conservan los saltos de línea.
+- Lista continua con cada mensaje completo (importe, antigüedad, remitente y texto), sin acordeones. Se conservan los saltos de línea.
+- Orden elegible: **más viejos primero** (por defecto, como una cola: primero en llegar, primero en leerse) o más nuevos primero. Combinado con el filtro "No leídos" te muestra siempre lo próximo por leer.
 - Los enlaces son clicables (solo http/https) y tienen un botón para copiarlos.
 - Marcar mensajes como leídos o no leídos, uno por uno o todos los visibles.
 - Los mensajes que su autor marcó como privados se muestran sin texto (solo importe y remitente).
-- Búsqueda por remitente y contenido (sin distinguir mayúsculas ni acentos), filtro por estado, solo con enlaces e importe mínimo.
+- Importes en pesos o en dólares, a elección. Los mensajes se destacan con color según el monto en dólares (desde US$ 1, 5, 10, 25 y 50), igual en las dos vistas.
+- Búsqueda por remitente y contenido (sin distinguir mayúsculas ni acentos), filtro por estado y solo con enlaces.
 - Primera carga de las últimas 24 horas y actualización automática cada 3 minutos (se puede desactivar). Al llegar mensajes nuevos, lo que estás leyendo no se mueve.
 - Los datos y estados de lectura se guardan en el navegador durante 7 días. Se pueden exportar e importar como JSON.
+- La barra de búsqueda y filtros no queda fija: se va con el desplazamiento. Cuando el botón de actualizar de arriba sale de pantalla aparece uno flotante abajo a la derecha, con la cantidad de mensajes sin leer.
 - Tema oscuro (por defecto), claro o automático. Diseño responsive.
 
 ## Por qué hace falta un intermediario
 
 El navegador no permite que una página lea la respuesta de `ceneka.net` desde otro origen (CORS). Los servidores no tienen esa restricción, así que una pequeña función hace el pedido y le devuelve a la página los datos (JSON) ya saneados. El código de esa función es el mismo en los dos modos de uso.
 
-## Modo 1: local con Node (20.19 o superior)
+## Modo 1: local con Node (se prueba con Node 24 LTS)
 
 ```bash
 npm start
@@ -29,9 +32,9 @@ No necesita `npm install` para funcionar; las dependencias son solo para los tes
 ## Modo 2: Vercel (sin instalar nada para quien lo use)
 
 1. Subí el proyecto a un repositorio de GitHub.
-2. En Vercel, importá el repositorio. El `vercel.json` ya indica que no hay framework y que la salida es `public`.
+2. En Vercel, importá el repositorio. El `vercel.json` ya indica que no hay framework y que la salida es `public`, y `package.json` fija Node 24 (`"24.x"`).
 3. Recomendado: definí la variable de entorno `CENEKA_READER_KEY` con una clave. Si existe, la función exige esa clave en el encabezado `x-reader-key`; se ingresa en "Ajustes y datos".
-4. Recomendado: activá la protección de despliegues de Vercel, para que la función no quede abierta a cualquiera.
+4. Si querés que el enlace sea público (sin pedir inicio de sesión en Vercel), desactivá "Vercel Authentication" en Settings → Deployment Protection y protegé la función con `CENEKA_READER_KEY`. Si preferís que solo entres vos, dejá la protección activa.
 
 ## Uso responsable
 

@@ -1,6 +1,6 @@
 {
   "name": "ceneka-reader",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Lector local y cómodo de los mensajes públicos de un perfil de Ceneka (proyecto no oficial).",
   "scripts": {
@@ -8,7 +8,7 @@
     "test": "node --test"
   },
   "engines": {
-    "node": ">=20.19"
+    "node": "24.x"
   },
   "devDependencies": {
     "jsdom": "^31.0.1"

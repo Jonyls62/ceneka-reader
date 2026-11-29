@@ -35,6 +35,21 @@ La primera vez no se recorre todo el historial. Después, la actualización auto
 ## Conservar el texto original
 El texto se inserta siempre con `textContent` y se muestra con `white-space: pre-wrap`, así que los saltos de línea y los espacios se conservan. Solo se convierten en enlaces las URL http y https, con `rel="noopener noreferrer"`.
 
+## Orden: el más viejo primero por defecto
+El uso previsto es leer en cola (primero en llegar, primero en leerse). Con ese orden los mensajes nuevos van al final y no mueven lo que se lee. Se puede cambiar a más nuevos primero y la elección se recuerda. Se ordena por id, que crece con el tiempo: no depende de la fecha aproximada.
+
+## Colores por monto fijos en dólares, independientes de la moneda mostrada
+Una donación grande lo es en pesos o en dólares, así que el color sale siempre de un único valor (`monto`) y no cambia al alternar la vista. Cortes: 1, 5, 10, 25 y 50 dólares. Se descartó que los cortes fueran configurables: más interfaz para un beneficio chico. Se descartó usar el color como única señal: el importe siempre está escrito.
+
+## Barra de herramientas que se va con el scroll
+La barra fija ocupaba espacio mientras se leía. Ahora se desplaza con la página y un botón flotante de actualizar (con la cantidad de sin leer) reemplaza al de arriba cuando éste no se ve.
+
+## Se quitó el filtro de importe mínimo
+No resultó útil. Se eliminó junto con su lógica y sus pruebas; los colores cumplen la función de destacar lo importante.
+
+## Node 24 fijado en package.json
+Vercel avisaba que `">=18"` se actualizaría solo con cada versión mayor nueva. Se fija `24.x` (LTS) para que el entorno no cambie sin avisar.
+
 ## Tema oscuro por defecto
 Con opción de tema claro o automático según el sistema.
 

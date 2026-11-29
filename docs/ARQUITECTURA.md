@@ -63,12 +63,21 @@ El JSON incluye la marca `privado`. Un texto se considera público **solo** si C
 - Si lo guardado no se puede leer, se conserva una copia en `...:corrupto` y se empieza de cero avisando.
 - Se puede exportar e importar en JSON; lo importado se valida campo por campo.
 
+## Presentación
+
+- **Orden:** la lista guardada va siempre por id descendente; al dibujar se ordena según la preferencia (`viejos` por defecto, `nuevos`). Con el más viejo primero, los mensajes que llegan en una actualización se agregan al final, así que no desplazan lo que se está leyendo. Con el más nuevo primero se compensa el desplazamiento como antes.
+- **Moneda:** el importe mostrado es el `valor` (pesos) o el `monto` (dólares). Es solo una vista: no cambia lo guardado. Si falta `monto` se muestra `US$ —` y no se inventa un cero.
+- **Colores por monto:** el nivel (0 a 5) sale del `monto` en dólares con cortes fijos en 1, 5, 10, 25 y 50 (el límite inferior pertenece al nivel). No depende de la moneda mostrada, para que un color signifique siempre lo mismo. El color se aplica al encabezado y al borde del mensaje; el importe siempre está escrito, el color es un refuerzo.
+- **Barra de herramientas:** ya no es `sticky`. Un botón flotante (abajo a la derecha) aparece solo cuando el botón "Cargar / actualizar" de arriba está fuera de pantalla; hace lo mismo y muestra la cantidad de mensajes sin leer.
+- Las preferencias de tema, orden y moneda se guardan en la configuración local.
+
 ## Actualización automática
 
 Cada 3 minutos, solo con la pestaña visible y sin superponerse con otra actualización. Se pausa sola tras 3 errores seguidos o ante una clave inválida. Al llegar mensajes nuevos, la lectura no se mueve: se mide un mensaje ancla antes y después de dibujar y se compensa la diferencia (si el usuario está arriba del todo, los nuevos se ven directamente).
 
 ## Límites conocidos
 
+- Los cortes de color y el rótulo "US$" dependen de que `monto` sea realmente dólares (no está documentado por Ceneka).
 - La pausa de 1 segundo entre pedidos es por instancia. En Vercel, instancias distintas no la comparten; para uso individual no es un problema.
 - No hay fecha real: la ventana de 24 horas y la retención de 7 días dependen de etiquetas relativas que pierden precisión ("Hace 14 horas", "Hace 6 días").
 - Si Ceneka cambia la forma del JSON, el intermediario responde con un error claro en lugar de mostrar el perfil vacío.

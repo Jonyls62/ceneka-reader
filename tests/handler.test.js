@@ -51,8 +51,7 @@ test('consulta siempre al host fijo, sin el parámetro format, y devuelve JSON',
     assert.equal(pedida.origin, 'https://ceneka.net');
     assert.equal(pedida.pathname, '/mp/apis/listarDonaciones.php');
     assert.equal(pedida.searchParams.get('u'), 'Perfil_1');
-    assert.equal(pedida.searchParams.get('p'), '2');
-    assert.equal(pedida.searchParams.get('limit'), '10');
+assert.equal(pedida.searchParams.get('p'), '1', 'nuestra página 2 es la p=1 de Ceneka (empieza en 0)');    assert.equal(pedida.searchParams.get('limit'), '10');
     assert.equal(pedida.searchParams.has('format'), false);
     assert.equal(pedida.searchParams.has('type'), false);
     assert.deepEqual(JSON.parse(r.body), [{

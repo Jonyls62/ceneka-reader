@@ -5,7 +5,7 @@
   const P = CenekaParser;
 
   // --- Parámetros de la extracción ---
-  const LIMITE = 50;             // mensajes por página pedida (verificado contra Ceneka)
+  const LIMITE = 20;             // mensajes por página pedida (verificado contra Ceneka)
   const PAGINAS_MAX = 10;        // tope de páginas por descarga
   const VENTANA_INICIAL_H = 24;  // horas a recuperar en la primera carga
   const RETENCION_DIAS = 7;      // los mensajes más viejos se descartan

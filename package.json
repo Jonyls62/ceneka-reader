@@ -5,7 +5,7 @@
   "description": "Lector local y cómodo de los mensajes públicos de un perfil de Ceneka (proyecto no oficial).",
   "scripts": {
     "start": "node servidor-local.js",
-    "test": "node --test"
+    "test": "node --test tests/*.test.js"
   },
   "engines": {
     "node": "24.x"

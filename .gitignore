@@ -2,3 +2,5 @@ node_modules/
 .vercel/
 .env
 .env.*
+youtubetest/
+youtube-initial-data.json

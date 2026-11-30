@@ -1,4 +1,7 @@
 {
   "framework": null,
-  "outputDirectory": "public"
+  "outputDirectory": "public",
+  "functions": {
+    "api/youtube-prueba.js": { "maxDuration": 30 }
+  }
 }

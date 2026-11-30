@@ -4,7 +4,14 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const { manejar } = require('./lib/ceneka');
+const ceneka = require('./lib/ceneka');
+const youtube = require('./lib/youtube');
+
+// Rutas de la API: las mismas que en Vercel (carpeta api/).
+const RUTAS_API = {
+  '/api/ceneka': ceneka.manejar,
+  '/api/youtube-prueba': youtube.manejarPrueba,
+};
 
 const PUBLIC = path.join(__dirname, 'public');
 const PORT = Number(process.env.PORT) || 3000;
@@ -35,8 +42,9 @@ const server = http.createServer(async (req, res) => {
 
   const url = new URL(req.url, 'http://localhost');
 
-  if (url.pathname === '/api/ceneka') {
-    const r = await manejar({
+  const manejador = RUTAS_API[url.pathname];
+  if (manejador) {
+    const r = await manejador({
       query: Object.fromEntries(url.searchParams),
       headers: req.headers,
     });

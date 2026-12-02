@@ -22,6 +22,9 @@ Host de destino fijo, nombre de perfil validado con una expresión regular, `lim
 ## Privacidad: lo privado no se muestra ni se guarda
 El JSON trae la marca `privado`. Se descarta el texto de todo mensaje que no esté marcado explícitamente como público (`0`), incluso si el campo falta o tiene un valor inesperado. Se aplica en el intermediario, en el navegador y al importar datos. Motivo: ante la duda, un mensaje que su autor pidió mantener privado no debe aparecer. Si el endpoint público entrega ese texto, es un problema de Ceneka que no se resuelve acá.
 
+## La página 1 de nuestra API es la p=0 de Ceneka
+Ceneka cuenta las páginas desde 0. Pedir `p=1` salta las primeras `limit` donaciones: con perfiles de poco movimiento no se notaba, y en uno de mucho movimiento la primera carga mostraba "sin mensajes". Se traduce en el intermediario (`p - 1`) para que el resto del código siga pensando en páginas desde 1. Alternativa descartada: cambiar la interfaz para pedir `p=0` (expone un detalle de Ceneka en todas partes).
+
 ## La fecha sigue siendo aproximada
 Ceneka solo informa la antigüedad en forma relativa ("Hace 14 horas"). La fecha de cada mensaje se estima (hora de la consulta menos esa antigüedad) y solo se usa para mostrar un tiempo relativo, para la ventana de 24 horas de la primera carga y para la retención. El orden y la identidad no dependen de ella: se usa el id.
 
@@ -49,6 +52,35 @@ No resultó útil. Se eliminó junto con su lógica y sus pruebas; los colores c
 
 ## Node 24 fijado en package.json
 Vercel avisaba que `">=18"` se actualizaría solo con cada versión mayor nueva. Se fija `24.x` (LTS) para que el entorno no cambie sin avisar.
+
+## YouTube: InnerTube con código propio, no la API oficial
+La API oficial exige una clave de Google Cloud, tiene cuota diaria y no se pudo confirmar que alcance para leer el chat de un canal ajeno. InnerTube (la interfaz que usa la web de YouTube) no requiere clave propia ni sesión para leer un chat público, pero **no es oficial ni está documentada**: puede cambiar o limitar. Se eligió probarla con código propio, sin dependencias de terceros (solo `fetch` de Node), usando otros proyectos únicamente como referencia. Antes de publicar algo basado en esto conviene revisar los términos de uso de YouTube.
+
+## Primero una prueba de viabilidad, en una rama aparte
+Se verificó con una página mínima que devuelve solo un resumen (sin autores ni textos) antes de tocar la aplicación. La rama de prueba se despliega por separado en Vercel y no modifica el enlace de producción. Resultado: funciona en local y en Vercel.
+
+## Extraer lo común a `lib/comun.js`
+Ceneka y YouTube comparten respuesta JSON, validación, clave de acceso, pausa entre pedidos, lectura con tope de tamaño y el adaptador a Vercel. Cada fuente tiene su propio contador de pausa porque son servidores distintos. Se evitó copiar código: los tests de Ceneka siguen cubriendo lo compartido.
+
+## Fuentes independientes y opcionales (OR)
+Se puede usar solo Ceneka, solo YouTube o las dos. Un fallo o un límite en una fuente no debe afectar a la otra: cada una guarda sus mensajes y su estado por separado, y la lista única se arma al dibujar.
+
+## Sin cálculos entre fuentes
+No se convierten monedas ni se estima una cotización. Cada mensaje muestra el importe como lo trae su fuente y se colorea con el criterio de su fuente (Ceneka por dólares; YouTube con los colores que él informa). El selector pesos/dólares afecta solo a los mensajes de Ceneka. Motivo: evitar números inventados o engañosos.
+
+## YouTube se consulta cada 30 segundos, como mínimo lo que pida YouTube
+En las pruebas YouTube pidió esperar 10 s entre consultas. 30 s es un margen cómodo para leer Super Chats, no pierde pagos (cada consulta trae todo lo ocurrido desde la anterior) y reduce la chance de que YouTube limite. Ante errores, la espera crece; tras varios seguidos se frena y se avisa. Se mantiene la consulta en segundo plano (el directo se mira en otra pestaña) y se actualiza al volver.
+
+## El intermediario de YouTube no guarda estado
+Una función de Vercel no es un proceso permanente. El navegador lleva el token de continuación y lo envía en cada consulta, igual que con Ceneka. Contrapartida: lo que ocurre con la pestaña cerrada no se registra, y al recargar se vuelve a pedir la página de YouTube.
+
+## Un directo nuevo parte de cero
+Como el directo es en vivo, al cargar uno nuevo se empieza sin lo anterior, salvo que el usuario tilde conservarlo.
+
+## Primera reorganización: proveedor, almacén y nodos (sin cambiar el comportamiento)
+`app.js` pasó de 647 a unas 430 líneas al separar lo que no depende del resto: la lógica de Ceneka (`proveedor-ceneka.js`), el guardado local (`almacen.js`) y la construcción de nodos (`nodos.js`). Los 101 tests existentes pasaron sin cambios, salvo la lista de scripts que cargan, y se agregaron tests propios para el proveedor y el almacén (con roturas intencionales para comprobar que detectan fallas).
+Se dejó **sin separar** el dibujo de la lista y la compensación de la posición de lectura: dependen del formato de mensaje, que va a cambiar cuando se sume YouTube a la lista única. Separarlos ahora sería hacerlo dos veces.
+El proveedor devuelve `{ nuevos, aviso, peticiones }` y lanza `ErrorProveedor` (con `fatal` y `pedirClave`); la interfaz no conoce páginas, tope ni claves de Ceneka. Las fuentes de YouTube seguirán la misma forma.
 
 ## Tema oscuro por defecto
 Con opción de tema claro o automático según el sistema.

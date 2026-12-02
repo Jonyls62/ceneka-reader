@@ -31,6 +31,8 @@ El endpoint `listarDonaciones.php?u=<perfil>&p=<página>&limit=<n>` responde JSO
 | `mensaje` | `"..."` | Texto. |
 | `privado` | `0` | Marca de privacidad. |
 
+**Paginación de Ceneka:** el parámetro `p` cuenta desde 0. `p=0` es la primera página (lo más nuevo) y `p=1` ya saltea `limit` donaciones. Nuestro intermediario mantiene páginas desde 1 hacia afuera y traduce a `p-1` al consultar a Ceneka. Se descubrió con un perfil de mucho movimiento: con `p=1` y `limit=50` la lista empezaba 50 donaciones más abajo, de modo que la primera carga no veía las de hoy.
+
 ## Módulos
 
 | Archivo | Responsabilidad |
@@ -38,9 +40,14 @@ El endpoint `listarDonaciones.php?u=<perfil>&p=<página>&limit=<n>` responde JSO
 | `lib/ceneka.js` | Valida parámetros, aplica la clave opcional, espera una pausa mínima, consulta un host fijo, lee la respuesta con tope de tamaño y devuelve solo los campos conocidos, ya saneados. |
 | `public/parser.js` | `leerDonaciones` (JSON de Ceneka → nuestros campos, con privacidad), `validarBorradores` (revalida lo que devuelve el intermediario) y `dividirEnlaces`. |
 | `public/core.js` | Lógica pura, sin DOM ni red: agregar por id, filtros, antigüedad, retención, validación de datos. |
-| `public/app.js` | Interfaz: sincronización, actualización automática, almacenamiento, dibujo y eventos. |
+| `public/proveedor-ceneka.js` | La fuente "Ceneka": pide páginas al intermediario, decide cuántas hacen falta y devuelve lo nuevo y un aviso. No toca el DOM ni el almacenamiento. Es el modelo para las próximas fuentes. |
+| `public/almacen.js` | Guardado local: estado por perfil, configuración, copia del dato dañado. Recibe el almacenamiento por parámetro. |
+| `public/nodos.js` | Piezas visuales sin estado propio: arma el nodo de un mensaje, enlaces, botón de copiar. |
+| `public/app.js` | Coordinación: estado actual, actualización (manual y automática), filtros, dibujo de la lista y eventos. |
 
-La lógica que más importa (`core.js`, `parser.js`, `lib/ceneka.js`) no toca el DOM, por eso se prueba directamente.
+Orden de carga en `index.html`: `parser`, `core`, `almacen`, `proveedor-ceneka`, `nodos`, `app`.
+
+La lógica que más importa (`core.js`, `parser.js`, `almacen.js`, `proveedor-ceneka.js`, `lib/ceneka.js`) no toca el DOM, por eso se prueba directamente.
 
 ## Privacidad de los mensajes
 
@@ -75,7 +82,35 @@ El JSON incluye la marca `privado`. Un texto se considera público **solo** si C
 
 Cada 3 minutos, solo con la pestaña visible y sin superponerse con otra actualización. Se pausa sola tras 3 errores seguidos o ante una clave inválida. Al llegar mensajes nuevos, la lectura no se mueve: se mide un mensaje ancla antes y después de dibujar y se compensa la diferencia (si el usuario está arriba del todo, los nuevos se ven directamente).
 
+## Intermediario de YouTube (prueba de viabilidad)
+
+Es un experimento aparte, no forma parte de la interfaz todavía. `lib/youtube.js` y `api/youtube-prueba.js` responden con un **resumen**, sin autores, textos ni claves.
+
+Flujo que se comprobó:
+1. `GET https://www.youtube.com/watch?v=<id>`: de la página se extraen la clave interna (`INNERTUBE_API_KEY`), el contexto (`INNERTUBE_CONTEXT`) y los datos iniciales (`ytInitialData`). El token inicial del chat está en `liveChatRenderer`, dentro de `reloadContinuationData`. No se siguen redirecciones: si YouTube manda a una página de consentimiento, se informa.
+2. `POST https://www.youtube.com/youtubei/v1/live_chat/get_live_chat?key=<clave>` con `{ context, continuation }`. La respuesta trae las acciones del chat (`continuationContents.liveChatContinuation`).
+3. Cada respuesta incluye el token de la consulta siguiente (`invalidationContinuationData`, con `timeoutMs`, que en las pruebas fue de 10000 ms).
+
+Tipos de mensaje: `liveChatTextMessageRenderer` (común), `liveChatPaidMessageRenderer` (Super Chat), `liveChatPaidStickerRenderer` (Super Sticker). `liveChatTickerPaidMessageItemRenderer` es un elemento auxiliar que repite un pago y no se cuenta. Un mismo pago puede aparecer repetido en una respuesta: se identifica por su `id`, nunca por autor, texto e importe.
+
+Medidas observadas: la página del video pesa ~1,4 MB (solo viaja entre YouTube y el servidor); la primera respuesta del chat pesa ~310-340 KB porque incluye el historial reciente.
+
+Como en Ceneka, el intermediario no guarda nada: el navegador llevaría el token de continuación y se lo enviaría en cada consulta. Sigue siendo un proxy acotado: host fijo, identificador de video validado (11 caracteres), tiempo y tamaño máximos, clave de acceso opcional.
+
+## Diseño previsto: fuentes independientes (no implementado)
+
+- **Fuentes opcionales:** el lector puede usarse solo con Ceneka, solo con YouTube o con las dos. Cada fuente tiene su campo, su estado de sincronización y sus errores, que no afectan a la otra.
+- **Formato común:** cada fuente convierte sus mensajes a un formato común antes de guardarlos (identificador con la fuente, tipo, remitente, texto, importe, fecha, leído, privado). La interfaz no sabe de dónde vienen.
+- **Almacenamiento por fuente**, cada una con su retención, y una única lista que mezcla al dibujar. Los datos de la versión actual se migrarían prefijando `ceneka:` a los ids.
+- **Proveedores:** un módulo por fuente (Ceneka: descarga hasta el primer id conocido; YouTube: consulta con token y descarta repetidos por id). El núcleo (mezclar, filtrar, ordenar) deja de conocer a Ceneka.
+- **Importes sin conversión:** cada mensaje muestra su importe como lo trae su fuente. Los de Ceneka con su formato y el selector pesos/dólares; los de YouTube con su texto original y los colores que YouTube informa. El selector de moneda afecta solo a Ceneka.
+- **Ritmos:** Ceneka cada 3 minutos; YouTube cada 30 segundos (nunca menos de lo que YouTube pida en `timeoutMs`), con espera creciente ante errores. Se mantiene la consulta con la pestaña en segundo plano y se actualiza de inmediato al volver a ella.
+- **Directos:** al cargar un directo nuevo se parte de cero, salvo que se tilde conservar lo anterior. El token no se guarda: al recargar se vuelve a pedir la página y los repetidos se descartan por id.
+- **Pendiente de medir:** cuánto tiempo sigue siendo válido un token, qué hace YouTube ante muchas consultas desde IP compartidas de Vercel y cuánto se espacian los temporizadores en segundo plano.
+
 ## Límites conocidos
+
+- InnerTube no es una API pública: su estructura puede cambiar y las solicitudes pueden limitarse.
 
 - Los cortes de color y el rótulo "US$" dependen de que `monto` sea realmente dólares (no está documentado por Ceneka).
 - La pausa de 1 segundo entre pedidos es por instancia. En Vercel, instancias distintas no la comparten; para uso individual no es un problema.

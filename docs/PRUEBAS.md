@@ -14,7 +14,12 @@ Todos los datos de prueba son inventados. Los tests no hacen pedidos reales a Ce
 | `tests/parser.test.js` | Conversión del JSON de Ceneka (escapes `ñ`, `\/`, emoji, saltos de línea), **privacidad** (solo es público lo marcado con 0), descarte de campos desconocidos, elementos inválidos, números inválidos, límites de largo, conversión a enlaces (puntuación final, esquemas peligrosos). |
 | `tests/core.test.js` | Extracción del perfil desde una URL, antigüedad, formato de importes, **agregar por id** (orden, repetidos, donaciones idénticas con ids distintos, estado leído conservado), filtros, retención, validación de importaciones. |
 | `tests/handler.test.js` | Validación de parámetros, clave, host fijo y **ausencia del parámetro `format`**, **saneado de privados y campos desconocidos**, errores de Ceneka y de red, respuesta que no es JSON, JSON de forma inesperada, lista vacía, **corte de lectura al superar el tamaño máximo**, `Content-Length`, texto multibyte en trozos. |
+| `tests/almacen.test.js` | Guardado local: ida y vuelta, perfil sin distinguir mayúsculas, copia aparte de datos dañados o de otra versión, borrado, almacenamiento bloqueado o lleno (no lanza). |
+| `tests/proveedor-ceneka.test.js` | La fuente Ceneka con una red falsa: páginas y tamaño, corte en el primer mensaje conocido, tope de 10 páginas y sus avisos, ventana de 24 h, desplazamiento de páginas (repetidos), clave de acceso, privados, progreso y errores (401 fatal, red caída, detalle del intermediario, formato). |
 | `tests/app.test.js` | La interfaz completa en jsdom contra un servidor simulado (detalle abajo). |
+| `tests/youtube.test.js` | Prueba de viabilidad de YouTube con **respuestas falsas inventadas** (ninguna llega a YouTube): extracción de configuración y token (con llaves y comillas dentro de textos), resumen del chat (deduplicación de pagos por id, el ticker no cuenta, dos pagos con el mismo importe y distinto id cuentan los dos), validación del identificador de video, clave de acceso, redirecciones no seguidas, errores HTTP, respuestas que no son JSON, tope de tamaño, errores de red y tiempo agotado, y que **no se filtren** la clave interna, los tokens, autores ni textos. |
+
+`npm test` corre solo `tests/*.test.js`. Los scripts de exploración de `youtubetest/` no son tests y hacen pedidos reales: no deben ejecutarse con `npm test`.
 
 ### Interfaz (`app.test.js`)
 - Primera carga, páginas de 50, varias páginas sin pedidos de verificación.
@@ -43,6 +48,25 @@ Se rompieron a propósito, una por vez, también los cortes de color, el orden, 
 - **Colores y contraste:** revisar a ojo los cinco niveles en tema oscuro y claro.
 - **Compensación real del desplazamiento:** el test usa una maqueta de alturas; confirmar en el navegador con una lista larga.
 - **Pestaña en segundo plano:** el comportamiento de los temporizadores depende del navegador.
+
+## Pruebas manuales de YouTube
+
+La prueba de viabilidad se ejecutó a mano contra un directo real, con la página `/youtube-prueba.html` (una página del video y una consulta al chat), el 30/11/2026:
+
+| Entorno | Página | Chat | Acciones | Super Chats | Siguiente |
+|---|---|---|---|---|---|
+| Local (`npm start`) | HTTP 200, 1.403.460 bytes | HTTP 200, 338.068 bytes | 72 | 3 (ARS 100.00) | `invalidationContinuationData`, 10000 ms |
+| Vercel (despliegue de la rama de prueba) | HTTP 200, 1.354.468 bytes | HTTP 200, 310.725 bytes | 61 | 4 (ARS 100.00) | `invalidationContinuationData`, 10000 ms |
+
+En los dos casos se encontraron clave interna, contexto, datos iniciales, chat y token inicial.
+
+Todavía **no probado**:
+- Lectura continua de varios ciclos respetando `timeoutMs`, sin pérdidas ni repetidos.
+- Detección de un Super Chat que llega mientras se consulta.
+- Cuánto tiempo sigue siendo válido un token (esperas de 30, 60 y 120 s).
+- Super Stickers y otras monedas.
+- Comportamiento ante errores HTTP 400/429 reales y ante el fin del directo.
+- Comportamiento con la pestaña en segundo plano.
 
 ## Lista de comprobación manual
 

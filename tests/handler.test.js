@@ -165,3 +165,24 @@ test('lee bien texto con caracteres multibyte repartidos en trozos', async () =>
     assert.equal(d.contenido, 'canción 🕷️ ñandú');
   });
 });
+
+test('la primera página (p=1) se pide a Ceneka como p=0: su paginación empieza en 0', async () => {
+  let pedida;
+
+  await conFetch(async (url) => {
+    pedida = new URL(url);
+    return respuestaJSON([donacion(1)]);
+  }, async () => {
+    const r = await manejar({
+      query: { u: 'Perfil_1', p: '1', limit: '10' },
+      headers: {},
+    });
+
+    assert.equal(r.status, 200);
+    assert.equal(
+      pedida.searchParams.get('p'),
+      '0',
+      'nuestra página 1 debe ser la p=0 de Ceneka'
+    );
+  });
+});

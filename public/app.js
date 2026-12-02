@@ -2,33 +2,21 @@
   'use strict';
 
   const C = CenekaCore;
-  const P = CenekaParser;
+  const { plural, fecha, textoBotonLeido, crearNodo, copiarTexto } = CenekaNodos;
+  const { VENTANA_INICIAL_H, ErrorProveedor } = CenekaProveedor;
 
-  // --- Parámetros de la extracción ---
-  const LIMITE = 50;             // mensajes por página pedida (verificado contra Ceneka)
-  const PAGINAS_MAX = 10;        // tope de páginas por descarga
-  const VENTANA_INICIAL_H = 24;  // horas a recuperar en la primera carga
   const RETENCION_DIAS = 7;      // los mensajes más viejos se descartan
   const LOTE_RENDER = 100;       // mensajes que se dibujan por vez al desplazarse
   const FALLOS_AUTO_MAX = 3;     // errores seguidos antes de pausar la actualización automática
   const AUTO_MS = Number(window.CENEKA_AUTO_MS) > 0 ? Number(window.CENEKA_AUTO_MS) : 3 * 60 * 1000;
   const ESPERA_MIN_MS = Math.min(1000, AUTO_MS);
 
-  const CLAVE_CONFIG = 'cenekaReader:v1:config';
-  const claveEstado = (perfil) => 'cenekaReader:v2:estado:' + perfil.toLowerCase();
-
   const $ = (id) => document.getElementById(id);
-
-  class ErrorApp extends Error {
-    constructor(mensaje, fatal = false) {
-      super(mensaje);
-      this.fatal = fatal; // un error fatal pausa la actualización automática
-    }
-  }
+  const almacen = CenekaAlmacen.crearAlmacen(() => localStorage);
+  const proveedor = CenekaProveedor.crearProveedor({ obtenerClave: () => $('clave').value });
 
   let estado = null;        // datos del perfil actual
   let ocupado = false;
-  let peticiones = 0;       // pedidos de la sincronización en curso
   let visibles = [];        // resultado del filtro actual
   let renderizados = 0;
   let temporizadorGuardado = null;
@@ -38,27 +26,11 @@
   let fallosAuto = 0;
 
   // ---------- Almacenamiento ----------
-  function leerJSON(clave) {
-    try {
-      const texto = localStorage.getItem(clave);
-      return texto ? JSON.parse(texto) : null;
-    } catch {
-      return null;
-    }
-  }
-  function guardarJSON(clave, valor) {
-    try {
-      localStorage.setItem(clave, JSON.stringify(valor));
-      return true;
-    } catch {
-      return false;
-    }
-  }
   function guardarEstado() {
     clearTimeout(temporizadorGuardado);
     temporizadorGuardado = null;
     if (!estado) return true;
-    const ok = guardarJSON(claveEstado(estado.perfil), estado);
+    const ok = almacen.guardarEstado(estado);
     $('aviso-almacenamiento').hidden = ok;
     return ok;
   }
@@ -66,25 +38,16 @@
     clearTimeout(temporizadorGuardado);
     temporizadorGuardado = setTimeout(guardarEstado, 250);
   }
-  // Si lo guardado no se puede leer, se conserva una copia aparte y se empieza de cero.
   function cargarEstado(perfil) {
-    const clave = claveEstado(perfil);
-    let crudo = null;
-    try { crudo = localStorage.getItem(clave); } catch { /* sin acceso */ }
-    if (!crudo) return C.crearEstadoVacio(perfil);
-    let obj = null;
-    try { obj = JSON.parse(crudo); } catch { /* inválido */ }
-    const r = C.validarImportacion(obj);
-    if (r.ok) return r.estado;
-    try { localStorage.setItem(clave + ':corrupto', crudo); } catch { /* sin espacio */ }
-    $('aviso-datos').hidden = false;
-    return C.crearEstadoVacio(perfil);
+    const r = almacen.cargarEstado(perfil);
+    if (r.danado) $('aviso-datos').hidden = false;
+    return r.estado;
   }
   function extraerPerfilActual() {
     return C.extraerPerfil($('perfil').value);
   }
   function guardarConfig() {
-    guardarJSON(CLAVE_CONFIG, {
+    almacen.guardarConfig({
       perfil: estado ? estado.perfil : extraerPerfilActual(),
       clave: $('clave').value,
       auto: $('chk-auto').checked,
@@ -103,83 +66,6 @@
     el.textContent = texto || '';
     el.className = tipo || '';
   }
-  const plural = (n, uno, varios) => n + ' ' + (n === 1 ? uno : varios);
-  const fecha = (ms) => new Date(ms).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
-
-  // ---------- Red ----------
-  async function pedirPagina(perfil, pagina, limite) {
-    const headers = {};
-    const clave = $('clave').value;
-    if (clave) headers['x-reader-key'] = clave;
-    const params = new URLSearchParams({ u: perfil, p: String(pagina), limit: String(limite) });
-    let r;
-    peticiones++;
-    try {
-      r = await fetch('/api/ceneka?' + params, { headers, cache: 'no-store' });
-    } catch {
-      throw new ErrorApp('No se pudo contactar al servidor del lector. ¿Está en marcha?');
-    }
-    if (r.status === 401) {
-      $('ajustes').open = true;
-      throw new ErrorApp('Clave inválida o ausente. Ingresala en "Ajustes y datos".', true);
-    }
-    if (!r.ok) {
-      let detalle = '';
-      try {
-        const j = await r.json();
-        detalle = (j.error || '') + (j.estadoCeneka ? ' (Ceneka respondió ' + j.estadoCeneka + ')' : '');
-      } catch { /* sin detalle */ }
-      throw new ErrorApp(detalle || 'Error HTTP ' + r.status);
-    }
-    let datos;
-    try {
-      datos = await r.json();
-    } catch {
-      throw new ErrorApp('La respuesta del servidor no es JSON válido.');
-    }
-    const lista = P.validarBorradores(datos);
-    if (lista === null) throw new ErrorApp('La respuesta del servidor no tiene el formato esperado.');
-    return lista;
-  }
-
-  // Baja páginas desde la 1 hasta encontrar el primer mensaje ya conocido
-  // (o hasta cubrir las últimas 24 h en la primera carga). Cada donación tiene
-  // un id único: si una donación nueva desplaza las páginas mientras se descarga,
-  // lo repetido se descarta por id y no se pierde nada.
-  async function descargar(perfil, conocidos) {
-    const nuevos = [];
-    const vistos = new Set();
-    let limite = LIMITE;
-    let encontroConocido = false;
-    let termino = false;
-    let tope = false;
-
-    for (let pagina = 1; pagina <= PAGINAS_MAX; pagina++) {
-      mostrarEstado('Descargando página ' + pagina + '…');
-      const lote = await pedirPagina(perfil, pagina, limite);
-      if (lote.length === 0) {
-        termino = true;
-        break;
-      }
-      // Una primera página corta es el final del historial o un tope del servidor:
-      // en ambos casos las páginas siguientes se piden con ese mismo tamaño.
-      if (pagina === 1 && lote.length < limite) limite = lote.length;
-      for (const d of lote) {
-        if (conocidos.has(d.id)) {
-          encontroConocido = true;
-          break;
-        }
-        if (!vistos.has(d.id)) {
-          vistos.add(d.id);
-          nuevos.push(d);
-        }
-      }
-      if (encontroConocido) break;
-      if (conocidos.size === 0 && lote.some((d) => !C.dentroDeVentana(d, VENTANA_INICIAL_H))) break;
-      if (pagina === PAGINAS_MAX) tope = true;
-    }
-    return { nuevos, encontroConocido, termino, tope };
-  }
 
   // ---------- Actualización ----------
   async function actualizar(perfil, { auto = false } = {}) {
@@ -187,26 +73,18 @@
     ocupado = true;
     $('btn-actualizar').disabled = true;
     $('btn-flotante').disabled = true;
-    peticiones = 0;
     mostrarEstado(auto ? 'Actualización automática…' : 'Conectando…');
     let ok = false;
     try {
       const esPrimera = estado.mensajes.length === 0;
-      const res = await descargar(perfil, C.idsConocidos(estado));
-
-      let nuevos = res.nuevos;
-      let aviso = '';
-           if (esPrimera) {
-        nuevos = nuevos.filter((d) => C.dentroDeVentana(d, VENTANA_INICIAL_H));
-        if (res.tope) {
-          aviso = ' Se alcanzó el tope de ' + PAGINAS_MAX + ' páginas (' + (PAGINAS_MAX * LIMITE) +
-            ' mensajes) sin llegar a las ' + VENTANA_INICIAL_H + ' h: pueden faltar los más antiguos.';
-        }
-      } else if (!res.encontroConocido && nuevos.length) {
-        aviso = res.tope
-          ? ' Se alcanzó el tope de ' + PAGINAS_MAX + ' páginas sin encontrar ningún mensaje ya guardado: pueden faltar mensajes intermedios.'
-          : ' No se encontró ningún mensaje ya guardado: pueden faltar mensajes intermedios.';
-      }
+      const res = await proveedor.sincronizar({
+        perfil,
+        conocidos: C.idsConocidos(estado),
+        esPrimera,
+        alProgreso: (pagina) => mostrarEstado('Descargando página ' + pagina + '…'),
+      });
+      const nuevos = res.nuevos;
+      const aviso = res.aviso;
 
       const ahora = Date.now();
       let purgados = 0;
@@ -229,16 +107,18 @@
           ? plural(nuevos.length, 'mensaje nuevo', 'mensajes nuevos')
           : 'Sin mensajes nuevos';
       }
-      resumen += ' (' + plural(peticiones, 'petición', 'peticiones') + ').' + aviso;
+      resumen += ' (' + plural(res.peticiones, 'petición', 'peticiones') + ').' + aviso;
       if (purgados) resumen += ' Se descartaron ' + plural(purgados, 'mensaje', 'mensajes') + ' con más de ' + RETENCION_DIAS + ' días.';
       mostrarEstado(resumen, aviso ? 'aviso' : 'ok');
       fallosAuto = 0;
       ok = true;
     } catch (e) {
-      let texto = (e instanceof ErrorApp ? e.message : 'Error inesperado: ' + e.message) + ' No se modificó nada.';
+      const conocido = e instanceof ErrorProveedor;
+      if (conocido && e.pedirClave) $('ajustes').open = true;
+      let texto = (conocido ? e.message : 'Error inesperado: ' + e.message) + ' No se modificó nada.';
       if (auto) {
         fallosAuto++;
-        if ((e instanceof ErrorApp && e.fatal) || fallosAuto >= FALLOS_AUTO_MAX) {
+        if ((conocido && e.fatal) || fallosAuto >= FALLOS_AUTO_MAX) {
           $('chk-auto').checked = false;
           guardarConfig();
           texto += ' Se pausó la actualización automática.';
@@ -283,82 +163,10 @@
     };
   }
 
-  function pintarTexto(contenedor, texto) {
-    for (const parte of P.dividirEnlaces(texto)) {
-      if (parte.tipo === 'enlace') {
-        const a = document.createElement('a');
-        a.href = parte.valor;
-        a.textContent = parte.valor;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        const copiar = document.createElement('button');
-        copiar.type = 'button';
-        copiar.className = 'btn-copiar';
-        copiar.dataset.copiar = parte.valor;
-        copiar.textContent = 'Copiar';
-        copiar.setAttribute('aria-label', 'Copiar enlace');
-        contenedor.append(a, copiar);
-      } else {
-        contenedor.append(document.createTextNode(parte.valor));
-      }
-    }
-  }
-
-  function textoBotonLeido(boton, leido) {
-    boton.textContent = leido ? 'Marcar como no leído' : 'Marcar como leído';
-    boton.setAttribute('aria-pressed', String(leido));
-  }
-
-  function crearNodo(m) {
-    const art = document.createElement('article');
-    art.className = 'msg ' + (m.leido ? 'leido' : 'no-leido');
-    art.dataset.id = String(m.id);
-    const nivel = C.nivelMonto(m.monto);
-    if (nivel) art.dataset.nivel = String(nivel);
-
-    const cab = document.createElement('div');
-    cab.className = 'msg-cab';
-    const importe = document.createElement('span');
-    importe.className = 'importe';
-    importe.textContent = C.textoImporte(m, $('f-moneda').value);
-    const remitente = document.createElement('span');
-    remitente.className = 'remitente';
-    remitente.textContent = m.remitente;
-    const tiempo = document.createElement('time');
-    tiempo.className = 'antig';
-    tiempo.dataset.ms = String(m.aproxMs);
-    tiempo.dateTime = new Date(m.aproxMs).toISOString();
-    tiempo.title = 'Aproximado: ' + fecha(m.aproxMs);
-    tiempo.textContent = C.formatearRelativo(Date.now() - m.aproxMs);
-    cab.append(importe, remitente, tiempo);
-
-    const cuerpo = document.createElement('div');
-    cuerpo.className = 'texto';
-    if (m.privado) {
-      const aviso = document.createElement('em');
-      aviso.textContent = 'Mensaje privado: no se muestra.';
-      cuerpo.append(aviso);
-    } else {
-      pintarTexto(cuerpo, m.contenido);
-    }
-
-    const pie = document.createElement('div');
-    pie.className = 'msg-pie';
-    const boton = document.createElement('button');
-    boton.type = 'button';
-    boton.className = 'btn-leido';
-    boton.dataset.accion = 'leido';
-    textoBotonLeido(boton, m.leido);
-    pie.append(boton);
-
-    art.append(cab, cuerpo, pie);
-    return art;
-  }
-
   function dibujarLote() {
     const fin = Math.min(visibles.length, renderizados + LOTE_RENDER);
     const fragmento = document.createDocumentFragment();
-    for (let i = renderizados; i < fin; i++) fragmento.appendChild(crearNodo(visibles[i]));
+    for (let i = renderizados; i < fin; i++) fragmento.appendChild(crearNodo(visibles[i], $('f-moneda').value));
     $('lista').appendChild(fragmento);
     renderizados = fin;
   }
@@ -435,25 +243,6 @@
   }
 
   // ---------- Acciones sobre mensajes ----------
-  async function copiarTexto(texto, boton) {
-    let ok = false;
-    try {
-      await navigator.clipboard.writeText(texto);
-      ok = true;
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = texto;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      try { ok = document.execCommand('copy'); } catch { ok = false; }
-      ta.remove();
-    }
-    boton.textContent = ok ? 'Copiado' : 'No se pudo';
-    setTimeout(() => { boton.textContent = 'Copiar'; }, 1200);
-  }
-
   function alternarLeido(id, articulo, boton) {
     const m = estado.mensajes.find((x) => x.id === id);
     if (!m) return;
@@ -518,7 +307,7 @@
   function borrar() {
     if (!estado) return;
     if (!confirm('¿Borrar todos los mensajes y estados de lectura de "' + estado.perfil + '" en este navegador?')) return;
-    try { localStorage.removeItem(claveEstado(estado.perfil)); } catch { /* ignorar */ }
+    almacen.borrarEstado(estado.perfil);
     estado = C.crearEstadoVacio(estado.perfil);
     render();
     programarAuto();
@@ -534,7 +323,7 @@
   }
 
   function iniciar() {
-    const cfg = leerJSON(CLAVE_CONFIG);
+    const cfg = almacen.leerConfig();
     if (cfg && typeof cfg === 'object') {
       if (typeof cfg.clave === 'string') $('clave').value = cfg.clave;
       if (typeof cfg.auto === 'boolean') $('chk-auto').checked = cfg.auto;

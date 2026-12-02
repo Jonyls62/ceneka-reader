@@ -9,7 +9,7 @@ const { JSDOM } = require('jsdom');
 const Core = require('../public/core.js');
 
 const PUBLIC = path.join(__dirname, '..', 'public');
-const SCRIPTS = ['parser.js', 'core.js', 'app.js'];
+const SCRIPTS = ['parser.js', 'core.js', 'almacen.js', 'proveedor-ceneka.js', 'nodos.js', 'app.js'];
 const CLAVE_ESTADO = 'cenekaReader:v2:estado:perfil';
 const CLAVE_CONFIG = 'cenekaReader:v1:config';
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -736,4 +736,25 @@ test('botón flotante: solo aparece cuando el de arriba sale de pantalla, actual
 test('la barra de herramientas ya no queda pegada arriba', () => {
   const css = fs.readFileSync(path.join(PUBLIC, 'style.css'), 'utf8');
   assert.equal(/position:\s*sticky/.test(css), false);
+});
+
+test('primera carga: si hay más de 10 páginas dentro de las 24 h, trae 500 y avisa que pueden faltar los más antiguos', async () => {
+  const servidor = crearServidor(Array.from({ length: 700 }, (_, i) => mensaje(i, { antiguedad: 'Hace 2 horas' })));
+  const app = await abrirApp(servidor);
+  try {
+    await actualizar(app);
+    assert.equal(servidor.pedidos.length, 10);
+    assert.match(contadores(app), /500 mensajes/);
+    assert.match(estadoTexto(app), /Se alcanzó el tope de 10 páginas \(500 mensajes\)/);
+  } finally { app.w.close(); }
+});
+
+test('primera carga: 120 mensajes de hoy se traen completos y sin aviso de tope', async () => {
+  const servidor = crearServidor(Array.from({ length: 120 }, (_, i) => mensaje(i, { antiguedad: 'Hace 2 horas' })));
+  const app = await abrirApp(servidor);
+  try {
+    await actualizar(app);
+    assert.match(contadores(app), /120 mensajes/);
+    assert.doesNotMatch(estadoTexto(app), /tope/);
+  } finally { app.w.close(); }
 });

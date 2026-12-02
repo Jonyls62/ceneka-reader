@@ -82,6 +82,15 @@ Como el directo es en vivo, al cargar uno nuevo se empieza sin lo anterior, salv
 Se dejó **sin separar** el dibujo de la lista y la compensación de la posición de lectura: dependen del formato de mensaje, que va a cambiar cuando se sume YouTube a la lista única. Separarlos ahora sería hacerlo dos veces.
 El proveedor devuelve `{ nuevos, aviso, peticiones }` y lanza `ErrorProveedor` (con `fatal` y `pedirClave`); la interfaz no conoce páginas, tope ni claves de Ceneka. Las fuentes de YouTube seguirán la misma forma.
 
+## La API oficial como método favorito de YouTube, InnerTube como respaldo
+En las pruebas (1/12/2026) la API oficial con solo una clave leyó un directo y entregó todo el historial del chat (~3 h) en la primera consulta; InnerTube solo ~5 minutos y su token vence si pasan más de ~4-5 minutos sin consultar. Por eso la API es el método principal. Se decidió documentar el límite de cuota (10.000 unidades diarias por defecto; ~600 por hora consultando cada 30 s) en lugar de alternar entre métodos para ahorrarla.
+Cada fuente informa los errores con un código (`lib/youtube-errores.js`): clave, cuota, límite, fin, sin_chat, red, servidor, formato, token u otro. Con esos códigos el selector decide qué hacer. Un error de clave no se arregla pasando a InnerTube, pero se sigue funcionando con él **y se avisa** al usuario.
+La clave de la API vive solo en el servidor (variable de entorno `YT_API_KEY` en local, panel de Vercel en línea). Las funciones públicas exigen la clave de acceso del lector.
+
+## InnerTube: reconectar de inmediato cuando el token vence
+Con el chat consultado cada 30 s el token se renueva solo. Si pasan ~5 minutos sin consultar, YouTube responde con `reloadContinuationData` y 0 mensajes. Medido: consultar de inmediato con el token nuevo recupera unos 5 minutos de historial (en la prueba cubrió un hueco de 300 s con 23 s de solapamiento). Por eso la fuente reconecta sola y avisa (`vencido`). Un hueco mayor a ~5 minutos no se puede recuperar con InnerTube; la API oficial sí trae el historial largo.
+La fuente InnerTube no guarda estado: del cursor solo viaja el token. La clave interna y el contexto de la página se recuerdan 30 minutos como optimización.
+
 ## Tema oscuro por defecto
 Con opción de tema claro o automático según el sistema.
 

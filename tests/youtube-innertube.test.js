@@ -60,6 +60,25 @@ const membresia = (id) => ({
     },
   },
 });
+const desconocido = (tipo, extra = {}) => ({
+  addChatItemAction: {
+    item: {
+      [tipo]: {
+        id: 'x',
+        timestampUsec: '1764552400000000',
+        authorName: { simpleText: 'Persona ' + tipo },
+        authorExternalChannelId: 'UCx',
+        ...extra,
+      },
+    },
+  },
+});
+const borrado = (target) => ({
+  markChatItemAsDeletedAction: {
+    targetItemId: target,
+    deletedStateMessage: { runs: [{ text: 'mensaje borrado' }] },
+  },
+});
 
 const chat = (acciones, tipo = 'invalidationContinuationData', token = 'TOKEN-2', timeoutMs = 10000) => ({
   continuationContents: { liveChatContinuation: { actions: acciones, continuations: token === null ? [] : [{ [tipo]: { continuation: token, timeoutMs } }] } },
@@ -159,6 +178,58 @@ test('normaliza Super Sticker y membresía', () => {
   assert.equal(m.tipo, 'membresia');
   assert.equal(m.detalle, 'Bienvenido a Nivel oro');
   assert.equal(m.importeTexto, '');
+});
+
+test('interpretarRespuesta informa tipos, desconocidos, borrados y muestras sin textos', () => {
+  const r = interpretarRespuesta(chat([
+    texto('t1'),
+    superChat('s1'),
+    desconocido('liveChatSponsorshipsGiftPurchaseAnnouncementRenderer'),
+    borrado('s1'),
+  ]));
+  assert.equal(r.tipos.liveChatTextMessageRenderer, 1);
+  assert.equal(r.tipos.liveChatPaidMessageRenderer, 1);
+  assert.equal(r.tipos.liveChatSponsorshipsGiftPurchaseAnnouncementRenderer, 1);
+  assert.equal(r.tipos.markChatItemAsDeletedAction, 1);
+  assert.equal(r.tiposNoReconocidos.liveChatSponsorshipsGiftPurchaseAnnouncementRenderer, 1);
+  assert.equal(r.tiposNoReconocidos.liveChatPaidMessageRenderer, undefined);
+  assert.equal(r.tiposNoReconocidos.liveChatTextMessageRenderer, undefined);
+  assert.deepEqual(r.borrados, [{ tipo: 'markChatItemAsDeletedAction', id: 's1', ts: null }]);
+  const muestra = r.muestras.find((m) => m.tipo === 'liveChatSponsorshipsGiftPurchaseAnnouncementRenderer');
+  assert.ok(muestra);
+  assert.ok(JSON.stringify(muestra).includes('authorName'));
+  assert.ok(!JSON.stringify(r.muestras).includes('Persona liveChatSponsorshipsGiftPurchaseAnnouncementRenderer'));
+  assert.ok(!JSON.stringify(r.muestras).includes('UCx'));
+  assert.ok(!JSON.stringify(r.muestras).includes('mensaje borrado'));
+});
+
+test('una acción desconocida se cuenta y se muestra sin valores de texto', () => {
+  const r = interpretarRespuesta(chat([{ liveChatSomethingNewAction: { etiqueta: 'secreto', numero: 7 } }]));
+  assert.equal(r.tipos.liveChatSomethingNewAction, 1);
+  assert.equal(r.tiposNoReconocidos.liveChatSomethingNewAction, 1);
+  const muestra = r.muestras.find((m) => m.tipo === 'liveChatSomethingNewAction');
+  assert.ok(muestra);
+  assert.ok(JSON.stringify(muestra).includes('etiqueta'));
+  assert.ok(!JSON.stringify(muestra).includes('secreto'));
+  assert.ok(JSON.stringify(muestra).includes('"numero":7'));
+});
+
+test('token vencido: combina tipos, desconocidos, borrados y muestras', async () => {
+  const vencida = chat([superChat('a'), borrado('a')], 'reloadContinuationData', 'TOKEN-RECARGA', null);
+  const nueva = chat([
+    superChat('b'),
+    desconocido('liveChatMembershipGiftingRenderer'),
+    borrado('b'),
+  ], 'invalidationContinuationData', 'TOKEN-3');
+  const { api } = cliente([paginaOk(), respuesta(vencida), respuesta(nueva)]);
+  const r = await api.leer({ videoId: VIDEO, token: 'T' });
+  assert.equal(r.vencido, true);
+  assert.equal(r.tipos.liveChatPaidMessageRenderer, 2);
+  assert.equal(r.tipos.liveChatMembershipGiftingRenderer, 1);
+  assert.equal(r.tipos.markChatItemAsDeletedAction, 2);
+  assert.equal(r.tiposNoReconocidos.liveChatMembershipGiftingRenderer, 1);
+  assert.deepEqual(r.borrados.map((b) => b.id), ['a', 'b']);
+  assert.ok(r.muestras.some((m) => m.tipo === 'liveChatMembershipGiftingRenderer'));
 });
 
 test('colores ausentes o inválidos quedan en null; no rompen el pago', () => {

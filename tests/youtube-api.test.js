@@ -132,6 +132,53 @@ test('hito de miembro y regalo de membresías', () => {
   assert.equal(regalo.detalle, 'Regaló 5 membresías');
 });
 
+test('leerChat informa tipos, desconocidos y muestras sin autores ni textos', async () => {
+  const items = [
+    superChat('s1'),
+    item('t1', 'textMessageEvent', { displayMessage: 'hola texto' }),
+    item('u1', 'userBannedEvent', {
+      userBannedDetails: {
+        bannedUserDetails: { displayName: 'Persona prohibida', channelId: 'UCprohibido' },
+        banType: 'permanent',
+      },
+    }),
+  ];
+  const { api } = cliente([respuesta(pagina(items))]);
+  const r = await api.leerChat({ chatId: 'C' });
+  assert.equal(r.tipos.superChatEvent, 1);
+  assert.equal(r.tipos.textMessageEvent, 1);
+  assert.equal(r.tipos.userBannedEvent, 1);
+  assert.equal(r.tiposNoReconocidos.userBannedEvent, 1);
+  assert.equal(r.tiposNoReconocidos.superChatEvent, undefined);
+  assert.equal(r.tiposNoReconocidos.textMessageEvent, undefined);
+  assert.equal(r.muestras.length, 3);
+  const muestra = r.muestras.find((m) => m.tipo === 'userBannedEvent');
+  assert.ok(muestra);
+  assert.ok(JSON.stringify(muestra).includes('userBannedDetails'));
+  assert.ok(JSON.stringify(muestra).includes('bannedUserDetails'));
+  assert.ok(!JSON.stringify(r.muestras).includes('Persona prohibida'));
+  assert.ok(!JSON.stringify(r.muestras).includes('UCprohibido'));
+  assert.ok(!JSON.stringify(r.muestras).includes('hola texto'));
+});
+
+test('messageDeletedEvent se informa en borrados y no como tipo desconocido', async () => {
+  const borrado = item('d1', 'messageDeletedEvent', {
+    messageDeletedDetails: { deletedMessageId: 'm-borrado' },
+  });
+  const { api } = cliente([respuesta(pagina([superChat('s1'), borrado]))]);
+  const r = await api.leerChat({ chatId: 'C' });
+  assert.equal(r.tipos.messageDeletedEvent, 1);
+  assert.equal(r.tiposNoReconocidos.messageDeletedEvent, undefined);
+  assert.deepEqual(r.borrados, [
+    { tipo: 'messageDeletedEvent', id: 'm-borrado', ts: Date.parse('2026-12-01T01:22:03.000Z') },
+  ]);
+  assert.equal(r.pagos.length, 1);
+  const muestra = r.muestras.find((m) => m.tipo === 'messageDeletedEvent');
+  assert.ok(muestra);
+  assert.ok(JSON.stringify(muestra).includes('deletedMessageId'));
+  assert.ok(!JSON.stringify(muestra).includes('m-borrado'));
+});
+
 test('si la API informa el fin del chat, se devuelve', async () => {
   const { api } = cliente([respuesta(pagina([], { offlineAt: '2026-12-01T05:00:00Z' }))]);
   assert.equal((await api.leerChat({ chatId: 'C' })).finEn, '2026-12-01T05:00:00Z');

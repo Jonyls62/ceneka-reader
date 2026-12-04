@@ -153,6 +153,83 @@
       .map((m) => ({ id: m.ytId, ts: m.aproxMs, autorId: m.autorId, tipo: m.tipo, fuente: m.fuente }));
   }
 
+  // ---------- Estado de YouTube ----------
+  // Se guarda aparte del de Ceneka: describe "el directo actual" (un solo video a la vez) y
+  // dura poco, porque solo importa mientras el directo está en marcha.
+  const VERSION_YOUTUBE = 1;
+  const RETENCION_YOUTUBE_DIAS = 2;
+  const VIDEO_RE = /^[A-Za-z0-9_-]{11}$/;
+  const MAX_CURSOR = 8000;
+
+  // Acepta el link del directo o solo el id de 11 caracteres:
+  //   https://www.youtube.com/watch?v=ID   youtu.be/ID   youtube.com/live/ID   /shorts/ID   /embed/ID
+  // Devuelve el id, o null si no es de YouTube o no trae un id válido.
+  function extraerVideoId(texto) {
+    const t = String(texto || '').trim();
+    if (!t) return null;
+    if (VIDEO_RE.test(t)) return t;
+    let u;
+    try {
+      u = new URL(/^https?:\/\//i.test(t) ? t : 'https://' + t);
+    } catch {
+      return null;
+    }
+    const host = u.hostname.toLowerCase();
+    let id = null;
+    if (host === 'youtu.be') {
+      id = u.pathname.split('/').filter(Boolean)[0];
+    } else if (host === 'youtube.com' || host.endsWith('.youtube.com')) {
+      const partes = u.pathname.split('/').filter(Boolean);
+      if (partes[0] === 'watch') id = u.searchParams.get('v');
+      else if (['live', 'shorts', 'embed', 'v'].includes(partes[0])) id = partes[1];
+    }
+    return id && VIDEO_RE.test(id) ? id : null;
+  }
+
+  function crearEstadoYouTube(video = '') {
+    return { version: VERSION_YOUTUBE, video, cursor: null, ultimaLectura: 0, ultimaActualizacion: null, mensajes: [] };
+  }
+
+  // Cambia el directo que se sigue. Con el mismo video no toca nada. Con otro, empieza de cero
+  // (sin cursor) y descarta los pagos del anterior, salvo que `conservar` sea verdadero.
+  function cambiarVideo(estado, video, conservar) {
+    if (estado.video === video) return estado;
+    return { ...estado, video, cursor: null, ultimaLectura: 0, mensajes: conservar ? estado.mensajes : [] };
+  }
+
+  // Valida lo guardado (o importado) del estado de YouTube.
+  function validarEstadoYouTube(obj) {
+    if (!obj || typeof obj !== 'object' || obj.version !== VERSION_YOUTUBE) {
+      return { ok: false, error: 'Datos de YouTube no reconocidos (versión de formato).' };
+    }
+    if (typeof obj.video !== 'string' || (obj.video !== '' && !VIDEO_RE.test(obj.video))) {
+      return { ok: false, error: 'Los datos de YouTube no tienen un video válido.' };
+    }
+    if (!Array.isArray(obj.mensajes) || obj.mensajes.length > MAX_MENSAJES_IMPORTADOS) {
+      return { ok: false, error: 'Lista de mensajes de YouTube inválida o demasiado grande.' };
+    }
+    const vistos = new Set();
+    const mensajes = [];
+    for (const m of obj.mensajes) {
+      const y = normalizarMensajeYouTube(m);
+      if (!y || !m || m.id !== y.id) return { ok: false, error: 'Hay mensajes de YouTube con formato inválido.' };
+      if (vistos.has(y.id)) continue;
+      vistos.add(y.id);
+      mensajes.push(y);
+    }
+    return {
+      ok: true,
+      estado: {
+        version: VERSION_YOUTUBE,
+        video: obj.video,
+        cursor: typeof obj.cursor === 'string' && obj.cursor && obj.cursor.length <= MAX_CURSOR ? obj.cursor : null,
+        ultimaLectura: Number.isFinite(obj.ultimaLectura) && obj.ultimaLectura > 0 ? obj.ultimaLectura : 0,
+        ultimaActualizacion: Number.isFinite(obj.ultimaActualizacion) ? obj.ultimaActualizacion : null,
+        mensajes: ordenar(mensajes, 'nuevos'),
+      },
+    };
+  }
+
   function crearEstadoVacio(perfil) {
     return { version: VERSION, perfil, ultimaActualizacion: null, mensajes: [] };
   }
@@ -334,6 +411,12 @@
     UMBRALES_USD,
     nivelMonto,
     ordenar,
+    VERSION_YOUTUBE,
+    RETENCION_YOUTUBE_DIAS,
+    extraerVideoId,
+    crearEstadoYouTube,
+    cambiarVideo,
+    validarEstadoYouTube,
     origenDe,
     crearMensajeYouTube,
     agregarNuevosYouTube,

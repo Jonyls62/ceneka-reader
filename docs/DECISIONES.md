@@ -108,6 +108,14 @@ Los mensajes de Ceneka y de YouTube conviven en `estado.mensajes`. Los de Ceneka
 **Tarjetas:** la misma estructura. YouTube lleva una etiqueta («YouTube · Super Chat», «Super Sticker», «Membresía») y sus colores propios (los reales de InnerTube, o la tabla por nivel); el selector pesos/dólares no la toca. La etiqueta «Ceneka» solo aparece si la lista mezcla las dos fuentes. Las membresías muestran su detalle en lugar del importe. Un Super Chat sin comentario no muestra cuerpo.
 **Filtros:** estado, texto (autor, texto y detalle de la membresía) y «solo enlaces» valen para ambas; se agregó el filtro por fuente (`origen`: todos, ceneka, youtube).
 
+## El estado de YouTube se guarda aparte del de Ceneka
+Cada fuente tiene su propio estado guardado. El de Ceneka sigue por perfil y dura 7 días. El de YouTube es uno solo (`cenekaReader:v1:youtube`), describe «el directo actual» y dura **2 días** (`RETENCION_YOUTUBE_DIAS`), porque solo importa mientras el directo está en marcha. Guarda el video, el cursor, la hora de la última lectura y los pagos. Al cambiar de link empieza de cero (sin cursor ni pagos) salvo que se tilde «mantener lo anterior»; con el mismo link no toca nada. Si lo guardado está dañado se conserva una copia aparte (`:corrupto`) y se empieza vacío avisando, igual que con Ceneka.
+La lista que se ve se arma juntando los mensajes de los dos estados; el filtro por fuente solo mira el `origen`.
+El campo de YouTube acepta el link completo (`watch?v=`, `youtu.be/`, `/live/`, `/shorts/`, `/embed/`) o solo el id de 11 caracteres, igual que el de Ceneka acepta URL o nombre. Solo se reconocen los dominios `youtube.com` (y subdominios) y `youtu.be`, para no tomar un id de un link ajeno.
+
+## YouTube dicta cada cuánto se puede consultar (3/12/2026)
+En un directo muy movido la API informa `pollingIntervalMillis` de unos **31 s** (en uno tranquilo, 5 s) y **rechaza con 403 `rateLimitExceeded`** las consultas que llegan antes: se vio con consultas cada 5 s (casi todas rechazadas, sin perder nada porque el cursor se conserva). Las consultas cada 30 s que fallaban de vez en cuando eran 1 s más rápidas de lo que pedía. Por eso la espera es `max(30 s, lo que pida YouTube)`: la regla ya estaba en el proveedor y los datos la confirman. Cada lectura en ese chat trae ~290 a 300 mensajes y una lectura tras una pausa de 5 o 15 minutos trajo ~335 (parece un tope de mensajes por lectura): **en un chat de más de ~10 mensajes por segundo la API puede dejar pasar mensajes, también pagos, aunque se consulte a tiempo**, y YouTube no permite consultar más seguido. Es un límite de la API, no del proveedor; se documenta en vez de resolverlo.
+
 ## Tema oscuro por defecto
 Con opción de tema claro o automático según el sistema.
 

@@ -6,6 +6,7 @@
 
   const CLAVE_CONFIG = 'cenekaReader:v1:config';
   const claveEstado = (perfil) => 'cenekaReader:v2:estado:' + perfil.toLowerCase();
+  const CLAVE_YOUTUBE = 'cenekaReader:v1:youtube'; // un solo directo a la vez
 
   // `obtener` devuelve el almacenamiento (por ejemplo () => localStorage). Se llama en cada
   // operación porque el navegador puede bloquear incluso el acceso al objeto.
@@ -51,7 +52,29 @@
       try { obtener().removeItem(claveEstado(perfil)); } catch { /* ignorar */ }
     }
 
+    // Igual que cargarEstado, pero para el estado de YouTube (no depende de ningún perfil).
+    function cargarEstadoYouTube() {
+      let crudo = null;
+      try { crudo = obtener().getItem(CLAVE_YOUTUBE); } catch { /* sin acceso */ }
+      if (!crudo) return { estado: C.crearEstadoYouTube(), danado: false };
+      let obj = null;
+      try { obj = JSON.parse(crudo); } catch { /* inválido */ }
+      const r = C.validarEstadoYouTube(obj);
+      if (r.ok) return { estado: r.estado, danado: false };
+      try { obtener().setItem(CLAVE_YOUTUBE + ':corrupto', crudo); } catch { /* sin espacio */ }
+      return { estado: C.crearEstadoYouTube(), danado: true };
+    }
+
+    const guardarEstadoYouTube = (estado) => guardarJSON(CLAVE_YOUTUBE, estado);
+
+    function borrarEstadoYouTube() {
+      try { obtener().removeItem(CLAVE_YOUTUBE); } catch { /* ignorar */ }
+    }
+
     return {
+      cargarEstadoYouTube,
+      guardarEstadoYouTube,
+      borrarEstadoYouTube,
       leerJSON,
       guardarJSON,
       cargarEstado,
@@ -62,7 +85,7 @@
     };
   }
 
-  const api = { CLAVE_CONFIG, claveEstado, crearAlmacen };
+  const api = { CLAVE_CONFIG, CLAVE_YOUTUBE, claveEstado, crearAlmacen };
   if (esNode) module.exports = api;
   else raiz.CenekaAlmacen = api;
 })(typeof self !== 'undefined' ? self : this);

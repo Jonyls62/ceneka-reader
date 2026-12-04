@@ -91,6 +91,12 @@ La clave de la API vive solo en el servidor (variable de entorno `YT_API_KEY` en
 Con el chat consultado cada 30 s el token se renueva solo. Si pasan ~5 minutos sin consultar, YouTube responde con `reloadContinuationData` y 0 mensajes. Medido: consultar de inmediato con el token nuevo recupera unos 5 minutos de historial (en la prueba cubrió un hueco de 300 s con 23 s de solapamiento). Por eso la fuente reconecta sola y avisa (`vencido`). Un hueco mayor a ~5 minutos no se puede recuperar con InnerTube; la API oficial sí trae el historial largo.
 La fuente InnerTube no guarda estado: del cursor solo viaja el token. La clave interna y el contexto de la página se recuerdan 30 minutos como optimización.
 
+## El selector de fuente de YouTube y el cursor opaco
+`lib/youtube-fuente.js` elige entre la API y InnerTube; **nunca usa las dos a la vez**. Sin clave, InnerTube. Con clave, la API; si falla por **clave inválida, cuota agotada o respuesta inesperada**, pasa a InnerTube y devuelve un `aviso` (la interfaz debe mostrarlo). Los errores de **red, servidor o límite** no cambian de método: se arreglan reintentando (con espera creciente, del lado del navegador). «Sin chat» tampoco: otro método no lo arregla.
+Mientras está de respaldo, la API se vuelve a probar sola: a los 15 minutos si fue la cuota, a la hora si fue la clave u otro error. Al volver a la API se empieza sin cursor, así que trae el historial; los pagos repetidos se descartan afuera por hora (±1,5 s) y canal.
+El cursor que viaja entre navegador y servidor es un texto opaco (JSON en base64url) que dice con qué método se lee y lleva el chat y el token. El servidor lo valida todo (video, largo, caracteres, motivos conocidos) y uno inválido se ignora: la lectura empieza de nuevo. Un cursor viejo que da error se reinicia **una sola vez**.
+Endpoint: `GET /api/youtube?v=VIDEO_ID[&c=CURSOR]` → `{ pagos, mensajes, cursor, metodo, esperaMs, fin, aviso }`. Si el directo terminó, `fin: true` y `cursor: null`.
+
 ## Tema oscuro por defecto
 Con opción de tema claro o automático según el sistema.
 

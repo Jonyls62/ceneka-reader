@@ -38,6 +38,10 @@ El endpoint `listarDonaciones.php?u=<perfil>&p=<página>&limit=<n>` responde JSO
 | Archivo | Responsabilidad |
 |---|---|
 | `lib/ceneka.js` | Valida parámetros, aplica la clave opcional, espera una pausa mínima, consulta un host fijo, lee la respuesta con tope de tamaño y devuelve solo los campos conocidos, ya saneados. |
+| `lib/youtube-api.js` | Fuente «API oficial de YouTube»: busca el chat de un directo y lo lee con `pageToken`. Devuelve pagos en formato común y errores con código. Sin estado. |
+| `lib/youtube-innertube.js` | Fuente «InnerTube» (respaldo, sin clave): lee el chat por la interfaz interna de YouTube; reconecta sola si el token vence. Sin estado. |
+| `lib/youtube-fuente.js` | Selector: elige API o InnerTube, pasa al respaldo ante clave inválida, cuota o formato inesperado (con aviso) y reintenta la API más tarde. Define el cursor opaco. |
+| `lib/youtube-manejador.js` | `/api/youtube`: valida `v` y el cursor, lee `YT_API_KEY` del entorno y devuelve `{ pagos, cursor, metodo, esperaMs, fin, aviso }`. Lo usan Vercel y el servidor local. |
 | `public/parser.js` | `leerDonaciones` (JSON de Ceneka → nuestros campos, con privacidad), `validarBorradores` (revalida lo que devuelve el intermediario) y `dividirEnlaces`. |
 | `public/core.js` | Lógica pura, sin DOM ni red: agregar por id, filtros, antigüedad, retención, validación de datos. |
 | `public/proveedor-ceneka.js` | La fuente "Ceneka": pide páginas al intermediario, decide cuántas hacen falta y devuelve lo nuevo y un aviso. No toca el DOM ni el almacenamiento. Es el modelo para las próximas fuentes. |

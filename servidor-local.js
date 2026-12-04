@@ -6,10 +6,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ceneka = require('./lib/ceneka');
 const youtube = require('./lib/youtube');
+const youtubeLector = require('./lib/youtube-manejador');
 
 // Rutas de la API: las mismas que en Vercel (carpeta api/).
 const RUTAS_API = {
   '/api/ceneka': ceneka.manejar,
+    '/api/youtube': youtubeLector.manejar,
   '/api/youtube-prueba': youtube.manejarPrueba,
 };
 

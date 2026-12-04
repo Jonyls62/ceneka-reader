@@ -158,3 +158,13 @@ test('el estado de YouTube y el de Ceneka usan claves distintas', () => {
   a.guardarEstadoYouTube(conPagos());
   assert.equal(Object.keys(ls.datos).length, 2);
 });
+
+test('cambiarVideo: el directo nuevo no cuenta como ya leído (la automática espera a la primera lectura)', () => {
+  const e = { ...C.cambiarVideo(C.crearEstadoYouTube(), ID, false), ultimaActualizacion: AHORA, ultimaLectura: AHORA };
+  for (const conservar of [false, true]) {
+    const n = C.cambiarVideo(e, 'abcdefghijk', conservar);
+    assert.equal(n.ultimaActualizacion, null);
+    assert.equal(n.ultimaLectura, 0);
+    assert.equal(n.cursor, null);
+  }
+});

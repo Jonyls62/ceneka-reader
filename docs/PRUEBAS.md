@@ -80,10 +80,15 @@ Todavía **no probado**:
 
 1. `npm start`, abrir `http://localhost:3000`, cargar un perfil y ver los mensajes.
 2. Marcar algunos como leídos, recargar la página y confirmar que se conservan.
-3. Esperar una actualización automática (3 minutos) con la pestaña visible.
+3. Esperar una actualización automática (Ceneka: 1 minuto; YouTube: unos 30 s) con la pestaña visible.
 4. Bajar por la lista y comprobar que, al llegar un mensaje nuevo, lo que se está leyendo no salta.
 5. Exportar, borrar y volver a importar.
 6. Repetir 1 y 2 en la URL de Vercel (con clave si está configurada).
 7. Cambiar el orden y la moneda, y comprobar que los colores no cambian entre pesos y dólares.
 8. Bajar en la lista hasta que la barra desaparezca: tiene que aparecer el botón flotante abajo a la derecha, y desaparecer al volver arriba.
 9. Buscar una donación privada (en el JSON de Ceneka, `"privado":1`) y confirmar que aparece sin texto.
+
+## Pantalla con YouTube (paso 6b)
+`tests/app-youtube.test.js` (21 pruebas, jsdom con un intermediario falso): solo YouTube con link o id, cursor encadenado, link inválido, campos vacíos, las dos fuentes con etiquetas y filtro, fallo de una fuente, cambio de directo (con y sin «mantener»), fin del directo, automática (repetir, apagar, reencender, pausa por error fatal, reanudar tras un fin), errores pasajeros, avisos de respaldo y de recuperación, persistencia y estado de lectura, retención de 2 días, borrar YouTube, datos dañados, lecturas repetidas sin duplicar y cambio de directo con una lectura en curso. Se verificó con mutaciones sobre `app.js` (se rompió el código a propósito y las pruebas fallaron). Un mutante sobrevive: quitar `proveedorYT.reiniciar()` al cambiar de directo, porque hoy la primera lectura buena ya reinicia esos valores; se deja como defensa.
+
+Lista manual: con un directo en vivo, cargar solo YouTube; después sumar el perfil de Ceneka y ver la lista mezclada; filtrar por fuente; cambiar el link con y sin «mantener»; dejar la automática un rato.

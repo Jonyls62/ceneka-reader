@@ -84,9 +84,9 @@ button.peligro { color: var(--peligro); }
 .chk { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; }
 
 #estado { min-height: 1.5em; margin: 8px 0 0; font-size: 14px; }
-#estado.ok { color: var(--ok); }
-#estado.error { color: var(--peligro); }
-#estado.aviso { color: var(--acento); }
+#estado.ok, #estado-yt.ok { color: var(--ok); }
+#estado.error, #estado-yt.error { color: var(--peligro); }
+#estado.aviso, #estado-yt.aviso { color: var(--acento); }
 .aviso { background: var(--acento-fondo); border: 1px solid var(--acento); border-radius: 8px; padding: 8px 10px; font-size: 14px; }
 
 .herramientas { padding-top: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--borde); }

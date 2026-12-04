@@ -9,7 +9,7 @@ const { JSDOM } = require('jsdom');
 const Core = require('../public/core.js');
 
 const PUBLIC = path.join(__dirname, '..', 'public');
-const SCRIPTS = ['parser.js', 'core.js', 'almacen.js', 'proveedor-ceneka.js', 'nodos.js', 'app.js'];
+const SCRIPTS = ['parser.js', 'core.js', 'colores-youtube.js', 'almacen.js', 'proveedor-ceneka.js', 'proveedor-youtube.js', 'nodos.js', 'app.js'];
 const CLAVE_ESTADO = 'cenekaReader:v2:estado:perfil';
 const CLAVE_CONFIG = 'cenekaReader:v1:config';
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));

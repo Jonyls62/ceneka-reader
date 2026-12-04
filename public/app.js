@@ -4,19 +4,26 @@
   const C = CenekaCore;
   const { plural, fecha, textoBotonLeido, crearNodo, copiarTexto } = CenekaNodos;
   const { VENTANA_INICIAL_H, ErrorProveedor } = CenekaProveedor;
+  const { ErrorProveedorYouTube } = CenekaProveedorYouTube;
 
-  const RETENCION_DIAS = 7;      // los mensajes más viejos se descartan
+  const RETENCION_DIAS = 7;      // los mensajes de Ceneka más viejos se descartan
+  const RETENCION_YT_DIAS = C.RETENCION_YOUTUBE_DIAS; // los de YouTube duran menos
   const LOTE_RENDER = 100;       // mensajes que se dibujan por vez al desplazarse
   const FALLOS_AUTO_MAX = 3;     // errores seguidos antes de pausar la actualización automática
-  const AUTO_MS = Number(window.CENEKA_AUTO_MS) > 0 ? Number(window.CENEKA_AUTO_MS) : 3 * 60 * 1000;
+  const AUTO_MS = Number(window.CENEKA_AUTO_MS) > 0 ? Number(window.CENEKA_AUTO_MS) : 60 * 1000;
+  // Solo para pruebas: fija la espera de la actualización automática de YouTube.
+  const YT_ESPERA_PRUEBA_MS = Number(window.CENEKA_YT_ESPERA_MS) > 0 ? Number(window.CENEKA_YT_ESPERA_MS) : 0;
   const ESPERA_MIN_MS = Math.min(1000, AUTO_MS);
 
   const $ = (id) => document.getElementById(id);
   const almacen = CenekaAlmacen.crearAlmacen(() => localStorage);
   const proveedor = CenekaProveedor.crearProveedor({ obtenerClave: () => $('clave').value });
+  const proveedorYT = CenekaProveedorYouTube.crearProveedorYouTube({ obtenerClave: () => $('clave').value });
 
-  let estado = null;        // datos del perfil actual
+  let estado = null;        // datos del perfil actual (Ceneka); null si solo se usa YouTube
+  let estadoYT = C.crearEstadoYouTube(); // el directo actual de YouTube
   let ocupado = false;
+  let ocupadoYT = false;
   let visibles = [];        // resultado del filtro actual
   let renderizados = 0;
   let temporizadorGuardado = null;
@@ -24,13 +31,21 @@
   let temporizadorAuto = null;
   let ultimoIntento = 0;    // cuándo terminó el último intento de actualizar
   let fallosAuto = 0;
+  let temporizadorYT = null;
+  let ultimoIntentoYT = 0;
+  let finYT = false;        // el directo terminó: no se sigue consultando
+  let pausadoYT = false;    // error que no se arregla reintentando
+  let conEtiquetas = false; // la lista mezcla las dos fuentes
 
   // ---------- Almacenamiento ----------
   function guardarEstado() {
     clearTimeout(temporizadorGuardado);
     temporizadorGuardado = null;
-    if (!estado) return true;
-    const ok = almacen.guardarEstado(estado);
+    const hayYT = !!(estadoYT.video || estadoYT.mensajes.length);
+    if (!estado && !hayYT) return true;
+    let ok = true;
+    if (estado) ok = almacen.guardarEstado(estado);
+    if (hayYT) ok = almacen.guardarEstadoYouTube(estadoYT) && ok;
     $('aviso-almacenamiento').hidden = ok;
     return ok;
   }
@@ -49,6 +64,9 @@
   function guardarConfig() {
     almacen.guardarConfig({
       perfil: estado ? estado.perfil : extraerPerfilActual(),
+      video: $('video').value.trim(),
+      conservar: $('chk-conservar').checked,
+      origen: $('f-origen').value,
       clave: $('clave').value,
       auto: $('chk-auto').checked,
       tema: $('tema').value,
@@ -67,12 +85,24 @@
     el.className = tipo || '';
   }
 
+  function mostrarEstadoYT(texto, tipo) {
+    const el = $('estado-yt');
+    el.textContent = texto || '';
+    el.className = tipo || '';
+  }
+  // Los dos botones de actualizar se bloquean mientras trabaje cualquiera de las dos fuentes.
+  function refrescarBotones() {
+    const trabajando = ocupado || ocupadoYT;
+    $('btn-actualizar').disabled = trabajando;
+    $('btn-flotante').disabled = trabajando;
+  }
+  const mensajesTodos = () => (estado ? estado.mensajes : []).concat(estadoYT.mensajes);
+
   // ---------- Actualización ----------
   async function actualizar(perfil, { auto = false } = {}) {
     if (ocupado) return false;
     ocupado = true;
-    $('btn-actualizar').disabled = true;
-    $('btn-flotante').disabled = true;
+    refrescarBotones();
     mostrarEstado(auto ? 'Actualización automática…' : 'Conectando…');
     let ok = false;
     try {
@@ -127,10 +157,70 @@
       mostrarEstado(texto, 'error');
     } finally {
       ocupado = false;
-      $('btn-actualizar').disabled = false;
-      $('btn-flotante').disabled = false;
+      refrescarBotones();
       ultimoIntento = Date.now();
       programarAuto();
+    }
+    return ok;
+  }
+
+  // Lee YouTube con el proveedor y agrega lo nuevo. Es independiente de Ceneka: tiene su
+  // propio estado, su propia línea de mensajes y su propio ritmo (30 s o lo que pida YouTube).
+  async function actualizarYouTube({ auto = false } = {}) {
+    if (ocupadoYT || !estadoYT.video) return false;
+    const video = estadoYT.video;
+    ocupadoYT = true;
+    refrescarBotones();
+    mostrarEstadoYT(auto ? 'YouTube: actualización automática…' : 'YouTube: conectando…');
+    let ok = false;
+    try {
+      const esPrimera = !estadoYT.ultimaActualizacion;
+      const res = await proveedorYT.sincronizar({
+        videoId: video,
+        cursor: estadoYT.cursor,
+        conocidos: C.pagosConocidosYouTube(estadoYT),
+        ultimaLectura: estadoYT.ultimaLectura,
+      });
+      if (estadoYT.video !== video) return false; // mientras tanto se cambió de directo: se descarta
+      const ahora = Date.now();
+      let purgados = 0;
+      conservandoPosicion(() => {
+        estadoYT = C.agregarNuevosYouTube(estadoYT, res.nuevos, ahora);
+        estadoYT = { ...estadoYT, cursor: res.cursor, ultimaLectura: res.leidoEn, ultimaActualizacion: ahora };
+        const p = C.purgarAntiguos(estadoYT, ahora, RETENCION_YT_DIAS);
+        estadoYT = p.estado;
+        purgados = p.borrados;
+        guardarEstado();
+        guardarConfig();
+      }, res.nuevos.length);
+
+      finYT = res.fin;
+      $('aviso-yt').hidden = !res.aviso;
+      $('aviso-yt').textContent = res.aviso ? 'YouTube: ' + res.aviso.mensaje : '';
+      let texto = 'YouTube: ' + (res.nuevos.length
+        ? plural(res.nuevos.length, esPrimera ? 'pago' : 'pago nuevo', esPrimera ? 'pagos' : 'pagos nuevos')
+        : 'sin pagos nuevos') + ' (' + (res.metodo === 'api' ? 'API oficial' : 'InnerTube, método alternativo') + ').';
+      if (res.recuperado) texto += ' Pasó mucho tiempo desde la última lectura: pueden faltar pagos de bajo monto de ese lapso.';
+      if (res.fin) texto += ' El directo terminó.';
+      if (purgados) texto += ' Se descartaron ' + plural(purgados, 'pago', 'pagos') + ' con más de ' + RETENCION_YT_DIAS + ' días.';
+      mostrarEstadoYT(texto, res.recuperado || res.aviso ? 'aviso' : 'ok');
+      ok = true;
+    } catch (e) {
+      const conocido = e instanceof ErrorProveedorYouTube || e instanceof ErrorProveedor;
+      if (conocido && e.pedirClave) $('ajustes').open = true;
+      let texto = 'YouTube: ' + (conocido ? e.message : 'Error inesperado: ' + e.message) + ' No se modificó nada.';
+      if (conocido && e.fatal) {
+        pausadoYT = true;
+        texto += ' Se pausó la actualización automática de YouTube.';
+      }
+      mostrarEstadoYT(texto, 'error');
+    } finally {
+      ocupadoYT = false;
+      refrescarBotones();
+      ultimoIntentoYT = Date.now();
+      programarAutoYT();
+      // Si mientras tanto se pidió otro directo, la lectura quedó descartada: se hace ahora.
+      if (estadoYT.video && estadoYT.video !== video) setTimeout(() => actualizarYouTube(), 0);
     }
     return ok;
   }
@@ -147,6 +237,26 @@
     const falta = Math.max(ESPERA_MIN_MS, ultimoIntento + AUTO_MS - Date.now());
     temporizadorAuto = setTimeout(tickAuto, falta);
   }
+  function autoActivoYT() {
+    return $('chk-auto').checked && !!estadoYT.video && !!estadoYT.ultimaActualizacion && !finYT && !pausadoYT;
+  }
+  function programarAutoYT() {
+    clearTimeout(temporizadorYT);
+    temporizadorYT = null;
+    actualizarContadores();
+    if (!autoActivoYT()) return;
+    const espera = proveedorYT.proximaEsperaMs(); // null si el directo terminó
+    if (espera === null) return;
+    const minimo = YT_ESPERA_PRUEBA_MS ? Math.min(ESPERA_MIN_MS, YT_ESPERA_PRUEBA_MS) : ESPERA_MIN_MS;
+    const falta = Math.max(minimo, ultimoIntentoYT + (YT_ESPERA_PRUEBA_MS || espera) - Date.now());
+    temporizadorYT = setTimeout(tickAutoYT, falta);
+  }
+  async function tickAutoYT() {
+    temporizadorYT = null;
+    if (!autoActivoYT()) return;
+    if (document.hidden) return; // se retoma al volver a la pestaña
+    await actualizarYouTube({ auto: true });
+  }
   async function tickAuto() {
     temporizadorAuto = null;
     if (!autoActivo()) return;
@@ -160,20 +270,22 @@
       estado: $('f-estado').value,
       texto: $('buscar').value,
       soloEnlaces: $('f-enlaces').checked,
+      origen: $('f-origen').value,
     };
   }
 
   function dibujarLote() {
     const fin = Math.min(visibles.length, renderizados + LOTE_RENDER);
     const fragmento = document.createDocumentFragment();
-    for (let i = renderizados; i < fin; i++) fragmento.appendChild(crearNodo(visibles[i], $('f-moneda').value));
+    for (let i = renderizados; i < fin; i++) fragmento.appendChild(crearNodo(visibles[i], $('f-moneda').value, conEtiquetas));
     $('lista').appendChild(fragmento);
     renderizados = fin;
   }
 
   function actualizarContadores() {
-    const total = estado ? estado.mensajes.length : 0;
-    const sinLeer = estado ? estado.mensajes.filter((m) => !m.leido).length : 0;
+    const todos = mensajesTodos();
+    const total = todos.length;
+    const sinLeer = todos.filter((m) => !m.leido).length;
     $('flotante-cuenta').textContent = sinLeer ? '· ' + sinLeer + ' sin leer' : '';
     $('contadores').textContent = total
       ? plural(total, 'mensaje', 'mensajes') + ' · ' + sinLeer + ' sin leer · mostrando ' + visibles.length
@@ -184,15 +296,23 @@
           ' (' + fecha(estado.ultimaActualizacion) + ') · Automática: ' +
           (autoActivo() ? 'cada ' + Math.round(AUTO_MS / 60000) + ' min' : 'pausada')
         : '';
+    $('ultima-yt').textContent =
+      estadoYT.video && estadoYT.ultimaActualizacion
+        ? 'YouTube: última lectura ' + C.formatearRelativo(Date.now() - estadoYT.ultimaActualizacion) +
+          ' (' + fecha(estadoYT.ultimaActualizacion) + ') · Automática: ' +
+          (finYT ? 'el directo terminó' : autoActivoYT() ? 'cada ~30 s' : 'pausada')
+        : '';
   }
 
   // `minimo`: cantidad de mensajes que deben quedar dibujados (para no perder
   // el lugar de lectura cuando el usuario ya había bajado mucho).
   function render(minimo = 0) {
-    visibles = estado ? C.ordenar(C.filtrar(estado.mensajes, leerFiltros()), $('f-orden').value) : [];
+    const todos = mensajesTodos();
+    conEtiquetas = !!(estado && estado.mensajes.length && estadoYT.mensajes.length);
+    visibles = C.ordenar(C.filtrar(todos, leerFiltros()), $('f-orden').value);
     renderizados = 0;
     $('lista').replaceChildren();
-    $('vacio').hidden = !!(estado && estado.mensajes.length);
+    $('vacio').hidden = todos.length > 0;
     dibujarLote();
     while (renderizados < Math.min(minimo, visibles.length)) dibujarLote();
     actualizarContadores();
@@ -244,7 +364,7 @@
 
   // ---------- Acciones sobre mensajes ----------
   function alternarLeido(id, articulo, boton) {
-    const m = estado.mensajes.find((x) => String(x.id) === String(id));
+    const m = mensajesTodos().find((x) => String(x.id) === String(id));
     if (!m) return;
     m.leido = !m.leido;
     articulo.classList.toggle('leido', m.leido);
@@ -314,6 +434,22 @@
     mostrarEstado('Datos borrados.', 'ok');
   }
 
+  function borrarYouTube() {
+    if (!confirm('¿Borrar todos los pagos y estados de lectura de YouTube en este navegador?')) return;
+    almacen.borrarEstadoYouTube();
+    estadoYT = C.crearEstadoYouTube();
+    proveedorYT.reiniciar();
+    finYT = false;
+    pausadoYT = false;
+    $('video').value = '';
+    $('aviso-yt').hidden = true;
+    mostrarEstadoYT('');
+    guardarConfig();
+    render();
+    programarAutoYT();
+    mostrarEstado('Datos de YouTube borrados.', 'ok');
+  }
+
   // ---------- Inicio ----------
   function refrescarTiempos() {
     for (const t of document.querySelectorAll('time[data-ms]')) {
@@ -330,6 +466,9 @@
       if (cfg.tema === 'claro' || cfg.tema === 'auto' || cfg.tema === 'oscuro') $('tema').value = cfg.tema;
       if (cfg.orden === 'viejos' || cfg.orden === 'nuevos') $('f-orden').value = cfg.orden;
       if (cfg.moneda === 'ars' || cfg.moneda === 'usd') $('f-moneda').value = cfg.moneda;
+      if (cfg.origen === 'todos' || cfg.origen === 'ceneka' || cfg.origen === 'youtube') $('f-origen').value = cfg.origen;
+      if (typeof cfg.conservar === 'boolean') $('chk-conservar').checked = cfg.conservar;
+      if (typeof cfg.video === 'string') $('video').value = cfg.video.slice(0, 300);
       if (typeof cfg.perfil === 'string' && C.PERFIL_RE.test(cfg.perfil)) {
         $('perfil').value = cfg.perfil;
         estado = cargarEstado(cfg.perfil);
@@ -341,23 +480,61 @@
         ultimoIntento = estado.ultimaActualizacion || 0;
       }
     }
+    // Directo de YouTube guardado (estado propio, aparte del de Ceneka).
+    {
+      const r = almacen.cargarEstadoYouTube();
+      if (r.danado) $('aviso-datos').hidden = false;
+      estadoYT = r.estado;
+      const p = C.purgarAntiguos(estadoYT, Date.now(), RETENCION_YT_DIAS);
+      if (p.borrados) {
+        estadoYT = p.estado;
+        guardarEstado();
+      }
+      ultimoIntentoYT = estadoYT.ultimaActualizacion || 0;
+      if (!$('video').value && estadoYT.video) $('video').value = estadoYT.video;
+    }
     aplicarTema();
     activarDesplazamientoInfinito();
     render();
     programarAuto();
+    programarAutoYT();
 
     function pedirActualizacion() {
-      const perfil = extraerPerfilActual();
-      if (!perfil) {
-        mostrarEstado('Ingresá la URL de un perfil de Ceneka (por ejemplo https://ceneka.net/NombreDelPerfil).', 'error');
+      const textoPerfil = $('perfil').value.trim();
+      const textoVideo = $('video').value.trim();
+      const perfil = textoPerfil ? extraerPerfilActual() : null;
+      const video = textoVideo ? C.extraerVideoId(textoVideo) : null;
+      if (textoPerfil && !perfil && textoVideo) {
+        mostrarEstado('El enlace del perfil de Ceneka no es válido (por ejemplo https://ceneka.net/NombreDelPerfil).', 'error');
         return;
       }
-      if (!estado || estado.perfil.toLowerCase() !== perfil.toLowerCase()) {
+      if (textoVideo && !video) {
+        mostrarEstado('El enlace o id del directo de YouTube no es válido.', 'error');
+        return;
+      }
+      if (!perfil && !video) {
+        mostrarEstado('Ingresá la URL de un perfil de Ceneka (por ejemplo https://ceneka.net/NombreDelPerfil) o el link de un directo de YouTube.', 'error');
+        return;
+      }
+      if (perfil && (!estado || estado.perfil.toLowerCase() !== perfil.toLowerCase())) {
         guardarEstado();
         estado = cargarEstado(perfil);
-        render();
       }
-      actualizar(perfil);
+      if (video && video !== estadoYT.video) {
+        estadoYT = C.cambiarVideo(estadoYT, video, $('chk-conservar').checked);
+        proveedorYT.reiniciar();
+        finYT = false;
+        pausadoYT = false;
+        $('aviso-yt').hidden = true;
+        mostrarEstadoYT('');
+        guardarEstado();
+      }
+      render();
+      guardarConfig();
+      const tareas = [];
+      if (perfil) tareas.push(actualizar(perfil));
+      if (video) tareas.push(actualizarYouTube());
+      return Promise.all(tareas);
     }
     $('form-perfil').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -388,7 +565,7 @@
       $(id).addEventListener('input', () => render());
     }
     // Orden y moneda son preferencias: se recuerdan. Se mantiene hasta donde se había bajado.
-    for (const id of ['f-orden', 'f-moneda']) {
+    for (const id of ['f-orden', 'f-moneda', 'f-origen']) {
       $(id).addEventListener('input', () => {
         guardarConfig();
         render();
@@ -412,6 +589,7 @@
       fallosAuto = 0;
       guardarConfig();
       programarAuto();
+      programarAutoYT();
     });
     $('tema').addEventListener('change', () => {
       aplicarTema();
@@ -423,9 +601,14 @@
       e.target.value = '';
     });
     $('btn-borrar').addEventListener('click', borrar);
+    $('btn-borrar-yt').addEventListener('click', borrarYouTube);
+    $('chk-conservar').addEventListener('change', guardarConfig);
+    $('video').addEventListener('change', guardarConfig);
 
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && !ocupado) programarAuto();
+      if (document.hidden) return;
+      if (!ocupado) programarAuto();
+      if (!ocupadoYT) programarAutoYT();
     });
     window.addEventListener('pagehide', guardarEstado);
     setInterval(refrescarTiempos, 30000);

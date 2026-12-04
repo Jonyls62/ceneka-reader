@@ -32,7 +32,7 @@ Ceneka solo informa la antigüedad en forma relativa ("Hace 14 horas"). La fecha
 Alcanza para el volumen de un perfil individual y no requiere instalar nada. Con Vercel no hay dónde guardar en el servidor, de todos modos. Se descartan los mensajes con más de 7 días. El historial completo no se guarda: no es el objetivo y aumentaría la carga sobre Ceneka.
 Descartado: IndexedDB (más código para un volumen que no lo justifica).
 
-## Primera carga de 24 horas, actualización automática cada 3 minutos
+## Primera carga de 24 horas, actualización automática cada 1 minuto
 La primera vez no se recorre todo el historial. Después, la actualización automática solo corre con la pestaña visible, no se superpone y se pausa sola tras errores repetidos. Se puede desactivar. Normalmente cuesta un único pedido. Motivo: respetar al sitio y no consultarlo sin que nadie esté mirando.
 
 ## Conservar el texto original
@@ -121,3 +121,11 @@ Con opción de tema claro o automático según el sistema.
 
 ## Los tests usan datos inventados
 Ni los tests ni la documentación contienen mensajes reales de donantes.
+
+## Pantalla con las dos fuentes (paso 6b)
+- **Una sola casilla de actualización automática** para las dos fuentes, pero cada una con su ritmo: Ceneka cada 1 minuto (antes 3, para que los horarios de las dos fuentes se mezclen menos) y YouTube cada ~30 s o lo que pida YouTube si es más (ver «YouTube dicta cada cuánto…»). Las dos solo corren con la pestaña visible.
+- **Un solo formulario, dos campos opcionales** (perfil de Ceneka y link o id del directo). Se puede usar uno, otro o los dos. Un link inválido se rechaza sin hacer pedidos; con los dos campos vacíos se pide cualquiera de los dos. Si un campo es válido y el otro no, solo se rechaza cuando el inválido tiene texto *y* hay otro campo escrito (para conservar el mensaje de siempre cuando solo se usa Ceneka).
+- **Las fuentes son independientes:** si una falla, la otra se muestra igual. Cada una tiene su línea de estado (`#estado`, `#estado-yt`), su aviso y su «última lectura». Un error fatal de YouTube (por ejemplo, directo sin chat) pausa solo la automática de YouTube; un error pasajero no borra nada.
+- **Cambio de directo con una lectura en curso:** esa lectura se descarta (no mezcla pagos de otro directo) y se vuelve a leer con el directo nuevo.
+- **El directo nuevo no cuenta como «ya leído»** (`ultimaActualizacion: null`): la automática de YouTube espera a la primera lectura manual.
+- **Retención:** Ceneka 7 días, YouTube 2 días; «Borrar datos de YouTube» vacía solo lo de YouTube. Exportar e importar siguen cubriendo solo Ceneka (pendiente).

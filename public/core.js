@@ -194,7 +194,7 @@
   // (sin cursor) y descarta los pagos del anterior, salvo que `conservar` sea verdadero.
   function cambiarVideo(estado, video, conservar) {
     if (estado.video === video) return estado;
-    return { ...estado, video, cursor: null, ultimaLectura: 0, mensajes: conservar ? estado.mensajes : [] };
+    return { ...estado, video, cursor: null, ultimaLectura: 0, ultimaActualizacion: null, mensajes: conservar ? estado.mensajes : [] };
   }
 
   // Valida lo guardado (o importado) del estado de YouTube.

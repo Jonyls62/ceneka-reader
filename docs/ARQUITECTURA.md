@@ -43,12 +43,12 @@ El endpoint `listarDonaciones.php?u=<perfil>&p=<página>&limit=<n>` responde JSO
 | `lib/youtube-fuente.js` | Selector: elige API o InnerTube, pasa al respaldo ante clave inválida, cuota o formato inesperado (con aviso) y reintenta la API más tarde. Define el cursor opaco. |
 | `lib/youtube-manejador.js` | `/api/youtube`: valida `v` y el cursor, lee `YT_API_KEY` del entorno y devuelve `{ pagos, cursor, metodo, esperaMs, fin, aviso }`. Lo usan Vercel y el servidor local. |
 | `public/parser.js` | `leerDonaciones` (JSON de Ceneka → nuestros campos, con privacidad), `validarBorradores` (revalida lo que devuelve el intermediario) y `dividirEnlaces`. |
-| `public/core.js` | Lógica pura, sin DOM ni red: agregar por id, filtros, antigüedad, retención, validación de datos. |
+| `public/core.js` | Lógica pura, sin DOM ni red: agregar por id (Ceneka y YouTube), orden entrelazado entre fuentes, filtros (incluida la fuente), antigüedad, retención, validación de datos importados. |
 | `public/proveedor-ceneka.js` | La fuente "Ceneka": pide páginas al intermediario, decide cuántas hacen falta y devuelve lo nuevo y un aviso. No toca el DOM ni el almacenamiento. Es el modelo para las próximas fuentes. |
 | `public/proveedor-youtube.js` | La fuente «YouTube» en el navegador: pide una lectura a `/api/youtube` pasando el cursor, revalida los pagos (incluidos los colores, que van a un estilo), descarta repetidos por id y entre métodos por hora+canal+tipo, tras un hueco largo une dos lecturas (historial y cursor viejo) y calcula la espera (30 s, o lo que pida YouTube; se duplica tras fallos, tope 5 min). No toca el DOM ni el almacenamiento. **Todavía no está cargado en `index.html`.** |
 | `public/colores-youtube.js` | Colores de los pagos de YouTube: usa los colores reales que informa InnerTube; si no hay (API oficial), la tabla por **nivel** (`tier`, un escalón de precio local, no dólares); si no, el color del tipo o un gris. Los niveles 2, 4 y 5 están confirmados; 1, 3, 6 y 7 son provisionales y se marcan como tales. Todavía no está cargado en `index.html`. |
 | `public/almacen.js` | Guardado local: estado por perfil, configuración, copia del dato dañado. Recibe el almacenamiento por parámetro. |
-| `public/nodos.js` | Piezas visuales sin estado propio: arma el nodo de un mensaje, enlaces, botón de copiar. |
+| `public/nodos.js` | Piezas visuales sin estado propio: arma la tarjeta de un mensaje (Ceneka o YouTube, con su etiqueta y colores), enlaces, botón de copiar. |
 | `public/app.js` | Coordinación: estado actual, actualización (manual y automática), filtros, dibujo de la lista y eventos. |
 
 Orden de carga en `index.html`: `parser`, `core`, `almacen`, `proveedor-ceneka`, `nodos`, `app`.

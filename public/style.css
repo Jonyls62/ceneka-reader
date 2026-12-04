@@ -137,6 +137,36 @@ summary { cursor: pointer; color: var(--suave); }
 .msg[data-nivel] .importe, .msg[data-nivel] .antig { color: inherit; }
 .msg[data-nivel] .antig { opacity: .85; }
 
+/* Pagos de YouTube: cabecera y cuerpo con los colores de YouTube (variables puestas en nodos.js).
+   El importe y el tipo siempre están en texto: el color es un refuerzo, no la única señal. */
+.origen {
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+.msg[data-origen="youtube"].no-leido { border-left-color: var(--yt-cab, var(--acento)); }
+.msg[data-origen="youtube"] .msg-cab {
+  background: var(--yt-cab, var(--superficie));
+  color: var(--yt-cab-fg, var(--texto));
+  padding: 6px 10px;
+  border-radius: 8px 8px 0 0;
+}
+.msg[data-origen="youtube"] .importe, .msg[data-origen="youtube"] .antig { color: inherit; }
+.msg[data-origen="youtube"] .antig { opacity: .85; }
+.msg[data-origen="youtube"] .texto {
+  margin-top: 0;
+  padding: 8px 10px;
+  background: var(--yt-cuerpo, var(--superficie));
+  color: var(--yt-cuerpo-fg, var(--texto));
+  border-radius: 0 0 8px 8px;
+}
+.msg[data-origen="youtube"] .texto[hidden] { display: none; }
+.msg[data-origen="youtube"] .texto a { color: inherit; text-decoration: underline; }
+.msg[data-origen="youtube"][data-sin-texto] .msg-cab { border-radius: 8px; }
+
 /* Botón de actualizar que reemplaza al de arriba cuando éste sale de pantalla. */
 .flotante {
   position: fixed;

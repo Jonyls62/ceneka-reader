@@ -244,7 +244,7 @@
 
   // ---------- Acciones sobre mensajes ----------
   function alternarLeido(id, articulo, boton) {
-    const m = estado.mensajes.find((x) => x.id === id);
+    const m = estado.mensajes.find((x) => String(x.id) === String(id));
     if (!m) return;
     m.leido = !m.leido;
     articulo.classList.toggle('leido', m.leido);
@@ -401,7 +401,7 @@
       if (!boton) return;
       if (boton.dataset.accion === 'leido') {
         const articulo = boton.closest('article');
-        alternarLeido(Number(articulo.dataset.id), articulo, boton);
+        alternarLeido(articulo.dataset.id, articulo, boton);
       } else if (boton.dataset.copiar) {
         copiarTexto(boton.dataset.copiar, boton);
       }

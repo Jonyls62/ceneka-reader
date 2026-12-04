@@ -102,6 +102,12 @@ Si pasan más de 3 minutos sin leer (pestaña dormida), se hacen **dos lecturas 
 Cada pago guarda la `fuente` con la que se leyó. Un mismo pago leído por el otro método se reconoce por hora (±1,5 s), canal y tipo, pero **solo contra pagos de otra fuente**: dentro de un mismo método el id basta, y así dos pagos genuinos de la misma persona en el mismo segundo (se vio en datos reales) no se confunden.
 Espera entre lecturas: 30 s, o lo que pida YouTube si es más (tope 5 min). Tras fallos seguidos se duplica (60 s, 2, 4 min, tope 5) y un éxito la reinicia. «Sin chat» y la clave de acceso inválida son fatales; los demás errores se reintentan. Los colores que llegan del servidor solo se aceptan con la forma `#rrggbb` porque terminan en un estilo de la página.
 
+## Una sola lista con las dos fuentes
+Los mensajes de Ceneka y de YouTube conviven en `estado.mensajes`. Los de Ceneka no llevan `origen` (se asume `ceneka`), así que lo ya guardado sigue valiendo; los de YouTube llevan `origen: 'youtube'`, un id `yt:` + el id del pago (no puede chocar con los ids numéricos de Ceneka), `ytId`, el tipo, el importe **tal cual lo informó YouTube**, el nivel, los colores y con qué método se leyó (`fuente`, que necesita el proveedor para emparejar pagos entre métodos).
+**Orden:** dentro de cada fuente es exacto (Ceneka por id, YouTube por la hora real); entre fuentes se entrelazan las dos listas ya ordenadas comparando la hora, y la de Ceneka es aproximada («Hace 5 minutos»). Por eso el entrelazado nunca desordena a una fuente consigo misma, y el orden entre fuentes es aproximado (pocos minutos en lo reciente, hasta una hora en lo viejo). Con la misma hora, «más antiguo primero» pone antes a Ceneka y «más reciente primero» a YouTube (un orden es el espejo del otro). El desempate entre pagos de YouTube con la misma hora usa el id, no el orden guardado, para que reordenar no los voltee.
+**Tarjetas:** la misma estructura. YouTube lleva una etiqueta («YouTube · Super Chat», «Super Sticker», «Membresía») y sus colores propios (los reales de InnerTube, o la tabla por nivel); el selector pesos/dólares no la toca. La etiqueta «Ceneka» solo aparece si la lista mezcla las dos fuentes. Las membresías muestran su detalle en lugar del importe. Un Super Chat sin comentario no muestra cuerpo.
+**Filtros:** estado, texto (autor, texto y detalle de la membresía) y «solo enlaces» valen para ambas; se agregó el filtro por fuente (`origen`: todos, ceneka, youtube).
+
 ## Tema oscuro por defecto
 Con opción de tema claro o automático según el sistema.
 

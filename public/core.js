@@ -77,6 +77,82 @@
     return UMBRALES_USD.filter((u) => v >= u).length;
   }
 
+  // ---------- Mensajes de YouTube ----------
+  // Conviven con los de Ceneka en la misma lista. Los de Ceneka no llevan `origen` (se
+  // asume 'ceneka'), así que lo ya guardado sigue valiendo. El id de un mensaje de YouTube
+  // es 'yt:' + el id del pago, para no chocar nunca con los ids numéricos de Ceneka.
+  const TIPOS_YT = new Set(['superchat', 'supersticker', 'membresia']);
+  const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+  const origenDe = (m) => (m && m.origen === 'youtube' ? 'youtube' : 'ceneka');
+
+  function coloresValidos(c) {
+    if (!c || typeof c !== 'object') return null;
+    const { cabecera, textoCabecera, cuerpo, textoCuerpo } = c;
+    return [cabecera, textoCabecera, cuerpo, textoCuerpo].every((x) => typeof x === 'string' && COLOR_RE.test(x))
+      ? { cabecera, textoCabecera, cuerpo, textoCuerpo }
+      : null;
+  }
+
+  // Normaliza un mensaje de YouTube (recién creado o leído de lo guardado). Null si es inválido.
+  function normalizarMensajeYouTube(m) {
+    if (!m || typeof m !== 'object') return null;
+    if (typeof m.ytId !== 'string' || !m.ytId || m.ytId.length > 200) return null;
+    if (!TIPOS_YT.has(m.tipo) || !Number.isFinite(m.aproxMs) || m.aproxMs <= 0) return null;
+    const txt = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+    return {
+      id: 'yt:' + m.ytId,
+      ytId: m.ytId,
+      origen: 'youtube',
+      tipo: m.tipo,
+      remitente: txt(m.remitente, 200),
+      autorId: txt(m.autorId, 200),
+      contenido: txt(m.contenido, MAX_TEXTO),
+      importeTexto: txt(m.importeTexto, 40),
+      moneda: txt(m.moneda, 8),
+      tier: Number.isInteger(m.tier) && m.tier >= 0 && m.tier <= 100 ? m.tier : null,
+      colores: coloresValidos(m.colores),
+      detalle: txt(m.detalle, 200),
+      fuente: m.fuente === 'api' || m.fuente === 'innertube' ? m.fuente : '', // con qué método se leyó
+      antiguedad: '',
+      aproxMs: m.aproxMs, // la hora real del pago
+      vistoMs: Number.isFinite(m.vistoMs) ? m.vistoMs : m.aproxMs,
+      leido: m.leido === true,
+      privado: false,
+    };
+  }
+
+  // Un pago del proveedor de YouTube -> mensaje de la lista (null si es inválido).
+  function crearMensajeYouTube(pago, ahoraMs) {
+    if (!pago || typeof pago !== 'object') return null;
+    return normalizarMensajeYouTube({
+      ytId: pago.id, tipo: pago.tipo, remitente: pago.autor, autorId: pago.autorId, contenido: pago.texto,
+      importeTexto: pago.importeTexto, moneda: pago.moneda, tier: pago.tier, colores: pago.colores,
+      detalle: pago.detalle, fuente: pago.fuente, aproxMs: pago.ts, vistoMs: ahoraMs, leido: false,
+    });
+  }
+
+  // Agrega pagos de YouTube nuevos (ignora los ya guardados, por id). El emparejamiento entre
+  // métodos (API / InnerTube) lo hace el proveedor, que recibe `pagosConocidosYouTube`.
+  function agregarNuevosYouTube(estado, pagos, ahoraMs) {
+    const conocidos = idsConocidos(estado);
+    const nuevos = [];
+    for (const p of pagos) {
+      const m = crearMensajeYouTube(p, ahoraMs);
+      if (!m || conocidos.has(m.id)) continue;
+      conocidos.add(m.id);
+      nuevos.push(m);
+    }
+    return nuevos.length ? { ...estado, mensajes: ordenar(nuevos.concat(estado.mensajes), 'nuevos') } : estado;
+  }
+
+  // Lo guardado de YouTube, con la forma que espera el proveedor (id del pago, hora, canal...).
+  function pagosConocidosYouTube(estado) {
+    return estado.mensajes
+      .filter((m) => origenDe(m) === 'youtube')
+      .map((m) => ({ id: m.ytId, ts: m.aproxMs, autorId: m.autorId, tipo: m.tipo, fuente: m.fuente }));
+  }
+
   function crearEstadoVacio(perfil) {
     return { version: VERSION, perfil, ultimaActualizacion: null, mensajes: [] };
   }
@@ -112,7 +188,7 @@
       conocidos.add(d.id);
       nuevos.push(crearMensaje(d, ahoraMs));
     }
-    const mensajes = nuevos.concat(estado.mensajes).sort((a, b) => b.id - a.id);
+    const mensajes = ordenar(nuevos.concat(estado.mensajes), 'nuevos');
     return { ...estado, ultimaActualizacion: ahoraMs, mensajes };
   }
 
@@ -127,9 +203,10 @@
     return mensajes.filter((m) => {
       if (f.estado === 'nuevos' && m.leido) return false;
       if (f.estado === 'leidos' && !m.leido) return false;
+      if ((f.origen === 'ceneka' || f.origen === 'youtube') && origenDe(m) !== f.origen) return false;
       if (f.soloEnlaces && !/https?:\/\/\S/i.test(m.contenido)) return false;
       if (palabras.length) {
-        const pajar = sinAcentos(m.remitente + ' ' + m.contenido);
+        const pajar = sinAcentos(m.remitente + ' ' + m.contenido + ' ' + (m.detalle || ''));
         if (!palabras.every((p) => pajar.includes(p))) return false;
       }
       return true;
@@ -137,9 +214,32 @@
   }
 
   // orden: 'viejos' (el más antiguo primero) o 'nuevos' (el más reciente primero).
-  // El id de Ceneka crece con el tiempo, así que ordenar por id es ordenar por llegada.
+  // Dentro de cada fuente el orden es exacto: Ceneka por id (crece con el tiempo) y YouTube
+  // por la hora real del pago. Entre fuentes solo se puede comparar la hora, y la de Ceneka es
+  // aproximada ("Hace 5 minutos"), así que las dos listas ya ordenadas se entrelazan: la
+  // aproximación decide cuál va primero, pero nunca desordena a una fuente consigo misma.
+  // Con la misma hora, en orden 'viejos' va primero Ceneka y en 'nuevos' YouTube (es un espejo).
   function ordenar(mensajes, orden) {
-    return mensajes.slice().sort((a, b) => (orden === 'nuevos' ? b.id - a.id : a.id - b.id));
+    const desc = orden === 'nuevos';
+    const ce = [];
+    const yt = [];
+    for (const m of mensajes) (origenDe(m) === 'youtube' ? yt : ce).push(m);
+    ce.sort((a, b) => (desc ? b.id - a.id : a.id - b.id));
+    yt.sort((a, b) => {
+      const d = desc ? b.aproxMs - a.aproxMs : a.aproxMs - b.aproxMs;
+      return d || (a.id < b.id ? -1 : 1) * (desc ? -1 : 1); // desempate fijo: no depende del orden guardado
+    });
+    if (!yt.length) return ce;
+    if (!ce.length) return yt;
+    const salida = [];
+    let i = 0;
+    let j = 0;
+    while (i < ce.length && j < yt.length) {
+      const c = ce[i].aproxMs;
+      const y = yt[j].aproxMs;
+      salida.push((desc ? c > y : c <= y) ? ce[i++] : yt[j++]);
+    }
+    return salida.concat(ce.slice(i), yt.slice(j));
   }
 
   // Retención: descarta los mensajes con más de `dias` días (fecha aproximada).
@@ -175,6 +275,14 @@
     const vistos = new Set();
     const mensajes = [];
     for (const m of obj.mensajes) {
+      if (m && typeof m === 'object' && m.origen === 'youtube') {
+        const y = normalizarMensajeYouTube(m);
+        if (!y || m.id !== y.id) return { ok: false, error: 'Hay mensajes con formato inválido.' };
+        if (vistos.has(y.id)) continue;
+        vistos.add(y.id);
+        mensajes.push(y);
+        continue;
+      }
       const valido =
         m &&
         Number.isSafeInteger(m.id) &&
@@ -202,14 +310,14 @@
         privado,
       });
     }
-    mensajes.sort((a, b) => b.id - a.id);
+    const ordenados = ordenar(mensajes, 'nuevos');
     return {
       ok: true,
       estado: {
         version: VERSION,
         perfil: obj.perfil,
         ultimaActualizacion: Number.isFinite(obj.ultimaActualizacion) ? obj.ultimaActualizacion : null,
-        mensajes,
+        mensajes: ordenados,
       },
     };
   }
@@ -226,6 +334,10 @@
     UMBRALES_USD,
     nivelMonto,
     ordenar,
+    origenDe,
+    crearMensajeYouTube,
+    agregarNuevosYouTube,
+    pagosConocidosYouTube,
     crearEstadoVacio,
     idsConocidos,
     agregarNuevos,

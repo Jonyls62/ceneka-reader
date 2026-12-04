@@ -58,8 +58,6 @@
     art.dataset.tipo = m.tipo;
     if (Y) {
       const c = Y.coloresDePago(m);
-      art.style.setProperty('--yt-cab', c.cabecera);
-      art.style.setProperty('--yt-cab-fg', c.textoCabecera);
       art.style.setProperty('--yt-cuerpo', c.cuerpo);
       art.style.setProperty('--yt-cuerpo-fg', c.textoCuerpo);
       if (c.provisional) art.dataset.provisional = '1';
@@ -79,7 +77,14 @@
     tiempo.dateTime = new Date(m.aproxMs).toISOString();
     tiempo.title = fecha(m.aproxMs); // la hora de YouTube es exacta
     tiempo.textContent = C.formatearRelativo(Date.now() - m.aproxMs);
-    cab.append(crearEtiqueta('YouTube · ' + (TIPOS_YT[m.tipo] || 'Mensaje')), importe, remitente, tiempo);
+    // Icono propio de YouTube (public/youtube.svg); es decorativo, el texto de la etiqueta dice lo mismo.
+    const icono = document.createElement('img');
+    icono.className = 'yt-icono';
+    icono.src = 'youtube.webp';
+    icono.alt = '';
+    icono.width = 26;
+    icono.height = 26;
+    cab.append(icono, crearEtiqueta('YouTube · ' + (TIPOS_YT[m.tipo] || 'Mensaje')), importe, remitente, tiempo);
 
     const cuerpo = document.createElement('div');
     cuerpo.className = 'texto';

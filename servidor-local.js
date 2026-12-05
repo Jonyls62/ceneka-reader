@@ -11,7 +11,7 @@ const youtubeLector = require('./lib/youtube-manejador');
 // Rutas de la API: las mismas que en Vercel (carpeta api/).
 const RUTAS_API = {
   '/api/ceneka': ceneka.manejar,
-    '/api/youtube': youtubeLector.manejar,
+  '/api/youtube': youtubeLector.manejar,
   '/api/youtube-prueba': youtube.manejarPrueba,
 };
 
@@ -25,6 +25,8 @@ const TIPOS = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.webp': 'image/webp',
+  '.png': 'image/png',
   '.ico': 'image/x-icon',
 };
 

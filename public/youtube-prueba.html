@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ceneka Reader - prueba de YouTube</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 760px; margin: 24px auto; padding: 0 16px; color: #1a1a1a; }
+  h1 { font-size: 20px; }
+  label { display: block; margin-top: 12px; font-weight: 600; }
+  input[type="text"], input[type="password"] { padding: 6px 8px; width: 100%; box-sizing: border-box; }
+  .chk { font-weight: 400; display: flex; gap: 8px; align-items: center; }
+  button { margin-top: 14px; padding: 8px 16px; cursor: pointer; }
+  .box { margin-top: 16px; padding: 10px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fafafa; white-space: pre-wrap; word-break: break-word; }
+  .ok { border-color: #2e7d32; background: #edf7ee; }
+  .bad { border-color: #c62828; background: #fdeeee; }
+  textarea { width: 100%; height: 220px; box-sizing: border-box; font: 12px monospace; }
+  .muted { color: #666; font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>Prueba de lectura del chat de YouTube</h1>
+<p class="muted">Experimento: comprueba si este servidor puede leer el chat de un directo mediante InnerTube (interfaz interna, no oficial, de YouTube). Muestra solo un resumen: no se muestran autores ni mensajes. <a href="./">Volver al lector</a></p>
+
+<label for="video">Enlace o identificador del video (un directo activo)</label>
+<input id="video" type="text" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off" spellcheck="false">
+<label class="chk"><input id="chat" type="checkbox" checked> Consultar también el chat (una consulta)</label>
+<label for="clave">Clave (solo si configuraste CENEKA_READER_KEY)</label>
+<input id="clave" type="password" autocomplete="off">
+<button id="go">Probar</button>
+
+<div id="estado" class="box">Esperando.</div>
+<label for="raw">Respuesta cruda del intermediario</label>
+<textarea id="raw" readonly></textarea>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+// Acepta el identificador solo, o enlaces watch?v=, youtu.be/, /live/ y /embed/.
+function extraerIdVideo(texto) {
+  const t = String(texto || '').trim();
+  if (/^[A-Za-z0-9_-]{11}$/.test(t)) return t;
+  try {
+    const u = new URL(/^https?:\/\//i.test(t) ? t : 'https://' + t);
+    const host = u.hostname.replace(/^www\./, '');
+    let id = null;
+    if (host === 'youtu.be') id = u.pathname.split('/')[1];
+    else if (host === 'youtube.com' || host === 'm.youtube.com') {
+      id = u.searchParams.get('v') || (u.pathname.match(/^\/(?:live|embed|shorts)\/([^/]+)/) || [])[1];
+    }
+    return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+function veredicto(r) {
+  const l = [];
+  const p = r.pagina || {};
+  l.push('Página del video: HTTP ' + p.estado + (p.bytes ? ' · ' + p.bytes + ' bytes' : '') + (p.redirigeA ? ' · redirige a ' + p.redirigeA : ''));
+  if (p.claveInterna !== undefined) {
+    l.push('Clave interna: ' + (p.claveInterna ? 'sí' : 'NO') + ' · contexto: ' + (p.contexto ? 'sí' : 'NO') +
+      ' · datos iniciales: ' + (p.datosIniciales ? 'sí' : 'NO') + ' · chat: ' + (p.chat ? 'sí' : 'NO') +
+      ' · token inicial: ' + (p.tokenInicial ? 'sí' : 'NO'));
+  }
+  const c = r.chat;
+  if (c) {
+    if (c.omitido) l.push('Chat: ' + c.omitido);
+    else {
+      l.push('Chat: HTTP ' + c.estado + (c.bytes ? ' · ' + c.bytes + ' bytes' : ''));
+      if (c.hayContinuacion) {
+        l.push('Acciones: ' + c.acciones + ' · mensajes: ' + c.mensajes + ' · Super Chats: ' + c.superChats +
+          ' · Super Stickers: ' + c.superStickers + ' · otros: ' + c.otros);
+        if (c.montos && c.montos.length) l.push('Montos vistos: ' + c.montos.join(', '));
+        if (c.siguiente) l.push('Siguiente consulta: ' + c.siguiente.tipo + ' · espera ' + c.siguiente.esperaMs + ' ms');
+      } else if (c.estado === 200) l.push('La respuesta no trae las acciones del chat.');
+    }
+  }
+  return l.join('\n');
+}
+
+$('go').onclick = async () => {
+  const est = $('estado');
+  est.className = 'box';
+  const id = extraerIdVideo($('video').value);
+  $('raw').value = '';
+  if (!id) {
+    est.className = 'box bad';
+    est.textContent = 'No reconozco ese enlace o identificador de video.';
+    return;
+  }
+  est.textContent = 'Consultando...';
+  const params = new URLSearchParams({ v: id, chat: $('chat').checked ? '1' : '0' });
+  const headers = {};
+  if ($('clave').value) headers['x-reader-key'] = $('clave').value;
+  try {
+    const r = await fetch('/api/youtube-prueba?' + params, { headers, cache: 'no-store' });
+    const cuerpo = await r.text();
+    let datos = null;
+    try { datos = JSON.parse(cuerpo); $('raw').value = JSON.stringify(datos, null, 2); } catch { $('raw').value = cuerpo; }
+    if (!r.ok || !datos || !datos.pagina) {
+      est.className = 'box bad';
+      est.textContent = 'La función respondió HTTP ' + r.status + (datos && datos.error ? '\n' + datos.error : '');
+      return;
+    }
+    const bien = datos.pagina.estado === 200 && (!datos.chat || datos.chat.estado === 200);
+    est.className = 'box ' + (bien ? 'ok' : 'bad');
+    est.textContent = veredicto(datos);
+  } catch (e) {
+    est.className = 'box bad';
+    est.textContent = 'No se pudo contactar a la función: ' + e.message;
+  }
+};
+</script>
+</body>
+</html>

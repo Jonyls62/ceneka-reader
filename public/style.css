@@ -84,9 +84,9 @@ button.peligro { color: var(--peligro); }
 .chk { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; }
 
 #estado { min-height: 1.5em; margin: 8px 0 0; font-size: 14px; }
-#estado.ok { color: var(--ok); }
-#estado.error { color: var(--peligro); }
-#estado.aviso { color: var(--acento); }
+#estado.ok, #estado-yt.ok { color: var(--ok); }
+#estado.error, #estado-yt.error { color: var(--peligro); }
+#estado.aviso, #estado-yt.aviso { color: var(--acento); }
 .aviso { background: var(--acento-fondo); border: 1px solid var(--acento); border-radius: 8px; padding: 8px 10px; font-size: 14px; }
 
 .herramientas { padding-top: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--borde); }
@@ -95,14 +95,18 @@ button.peligro { color: var(--peligro); }
 .vacio { color: var(--suave); padding: 24px 0; }
 /* El desplazamiento al llegar mensajes nuevos se compensa desde app.js. */
 #lista { overflow-anchor: none; }
-.msg { padding: 12px 0 12px 12px; border-bottom: 1px solid var(--borde); border-left: 4px solid transparent; }
-.msg.no-leido { border-left-color: var(--acento); }
+/* Cada mensaje es una tarjeta. El borde de color marca los NO leídos (el color lo da el monto o
+   el nivel del pago); al marcarla como leída el borde desaparece y la tarjeta se atenúa. El borde
+   sigue ocupando lugar (transparente) para que nada salte. El estado también está en el texto
+   del botón, así que el color no es la única señal. */
+.msg { margin: 0 0 12px; padding: 12px; border: 2px solid transparent; border-radius: 14px; background: var(--superficie); }
+.msg.no-leido { border-color: var(--borde-tarjeta, var(--acento)); }
 .msg.leido { opacity: .7; }
-.msg-cab { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.msg-cab { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding-bottom: 8px; border-bottom: 1px solid var(--borde); }
 .importe { font-size: 19px; font-weight: 700; color: var(--acento); }
 .remitente { font-weight: 600; overflow-wrap: anywhere; }
 .antig { color: var(--suave); font-size: 12px; margin-left: auto; }
-.texto { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.texto { margin-top: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .texto a { color: var(--enlace); }
 .btn-copiar { margin-left: 6px; padding: 0 6px; font-size: 11px; border-radius: 6px; vertical-align: middle; }
 .msg-pie { margin-top: 8px; }
@@ -126,16 +130,60 @@ summary { cursor: pointer; color: var(--suave); }
 .msg[data-nivel="3"] { --nv-bg: #f9a825; --nv-fg: #1a1d21; }
 .msg[data-nivel="4"] { --nv-bg: #ef6c00; --nv-fg: #1a1d21; }
 .msg[data-nivel="5"] { --nv-bg: #c62828; --nv-fg: #ffffff; }
-.msg.no-leido[data-nivel] { border-left-color: var(--nv-bg); }
-.msg[data-nivel] .msg-cab {
+.msg[data-nivel] { --borde-tarjeta: var(--nv-bg); }
+.msg[data-nivel] .importe {
   background: var(--nv-bg);
   color: var(--nv-fg);
-  padding: 6px 10px;
-  margin-right: 0;
-  border-radius: 8px;
+  padding: 2px 14px;
+  border-radius: 999px;
 }
-.msg[data-nivel] .importe, .msg[data-nivel] .antig { color: inherit; }
+.msg[data-nivel] .origen { background: var(--nv-bg); color: var(--nv-fg); border-color: transparent; }
 .msg[data-nivel] .antig { opacity: .85; }
+
+/* Pagos de YouTube: la cabecera y el borde de las no leídas usan el rojo de YouTube; el importe va
+   en una píldora con el color del cuerpo del pago (variables puestas en nodos.js); el texto va
+   sobre fondo normal. El importe y el tipo siempre están en texto: el color es un refuerzo, no la
+   única señal. */
+.origen {
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+.msg[data-origen="youtube"] {
+  --yt-rojo: #2e333a;
+  --borde-tarjeta: var(--yt-rojo);
+  padding: 0;
+  overflow: hidden;
+}
+.msg[data-origen="youtube"] .msg-cab {
+  background: var(--yt-rojo);
+  color: #fff;
+  padding: 8px 12px;
+  border-bottom: 0;
+}
+.yt-icono { height: 26px; width: 26px; flex: none; display: block; }
+.msg[data-origen="youtube"] .origen {
+  border: 0;
+  border-left: 1px solid currentColor;
+  border-radius: 0;
+  padding: 0 0 0 10px;
+  font-size: 14px;
+}
+.msg[data-origen="youtube"] .importe {
+  background: var(--yt-cuerpo, var(--superficie));
+  color: var(--yt-cuerpo-fg, var(--texto));
+  font-size: 17px;
+  padding: 2px 14px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--yt-cuerpo-fg, #fff) 35%, transparent);
+}
+.msg[data-origen="youtube"] .antig { color: inherit; opacity: .85; }
+.msg[data-origen="youtube"] .texto { margin-top: 0; padding: 10px 12px 0; }
+.msg[data-origen="youtube"] .texto[hidden] { display: none; }
+.msg[data-origen="youtube"] .msg-pie { margin-top: 10px; padding: 0 12px 12px; }
 
 /* Botón de actualizar que reemplaza al de arriba cuando éste sale de pantalla. */
 .flotante {
